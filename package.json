@@ -1,0 +1,40 @@
+{
+  "name": "tabmark",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "WebDAV 同步的新标签页书签管理器（Chrome MV3 扩展）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/verify-manifest.js",
+    "typecheck": "tsc --noEmit",
+    "zip": "node scripts/zip.js",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
+    "dexie": "^4.0.11",
+    "lucide-react": "^0.545.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zustand": "^5.0.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.287",
+    "@types/node": "^26.6.12",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react-swc": "^3.7.1",
+    "autoprefixer": "^10.4.20",
+    "fake-indexeddb": "^6.2.9",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.1",
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
+  }
+}

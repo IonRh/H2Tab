@@ -1,0 +1,667 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------- 主题 */
+
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.99 0.002 260);
+  --foreground: oklch(0.18 0.01 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.18 0.01 260);
+  --primary: oklch(0.55 0.18 265);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.005 260);
+  --secondary-foreground: oklch(0.25 0.01 260);
+  --muted: oklch(0.96 0.005 260);
+  --muted-foreground: oklch(0.52 0.015 260);
+  --accent: oklch(0.95 0.02 265);
+  --accent-foreground: oklch(0.3 0.05 265);
+  --border: oklch(0.91 0.006 260);
+  --input: oklch(0.91 0.006 260);
+  --ring: oklch(0.6 0.15 265);
+  --destructive: oklch(0.58 0.22 27);
+  --success: oklch(0.62 0.15 150);
+  --warning: oklch(0.72 0.15 80);
+}
+
+.dark {
+  --background: oklch(0.16 0.008 260);
+  --foreground: oklch(0.94 0.004 260);
+  --card: oklch(0.21 0.01 260);
+  --card-foreground: oklch(0.94 0.004 260);
+  --primary: oklch(0.68 0.16 265);
+  --primary-foreground: oklch(0.16 0.008 260);
+  --secondary: oklch(0.26 0.012 260);
+  --secondary-foreground: oklch(0.9 0.005 260);
+  --muted: oklch(0.26 0.012 260);
+  --muted-foreground: oklch(0.65 0.015 260);
+  --accent: oklch(0.3 0.04 265);
+  --accent-foreground: oklch(0.9 0.03 265);
+  --border: oklch(0.3 0.012 260);
+  --input: oklch(0.3 0.012 260);
+  --ring: oklch(0.6 0.15 265);
+  --destructive: oklch(0.65 0.2 27);
+  --success: oklch(0.68 0.15 150);
+  --warning: oklch(0.78 0.15 80);
+}
+
+/* ---------------------------------------------------------------- 基础 */
+
+* {
+  border-color: var(--border);
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 新标签页的背景渐变，让书签墙不至于太素 */
+.newtab-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 50% -20%, oklch(0.75 0.12 265 / 0.18), transparent),
+    radial-gradient(ellipse 60% 50% at 90% 100%, oklch(0.75 0.12 300 / 0.12), transparent),
+    var(--background);
+  background-attachment: fixed;
+}
+
+.dark .newtab-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 50% -20%, oklch(0.35 0.15 265 / 0.28), transparent),
+    radial-gradient(ellipse 60% 50% at 90% 100%, oklch(0.35 0.15 300 / 0.18), transparent),
+    var(--background);
+  background-attachment: fixed;
+}
+
+/* 滚动条收细，避免抢视觉 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
+
+/* 卡片入场动画，列表加载时不突兀 */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.22s ease-out both;
+}
+
+/* ---------------------------------------------------------------- 动效 */
+
+/*
+ * 统一的时长曲线。
+ * 0.16s 是「响应即时但仍看得出过渡」的临界点，
+ * 再长就显得卡；曲线用 ease-out 起步快，符合手指/鼠标的真实手感。
+ */
+:root {
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 0.14s;
+  --dur-base: 0.2s;
+  --dur-slow: 0.32s;
+}
+
+/* 遮罩淡入 */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in var(--dur-fast, 0.14s) ease-out both;
+}
+
+/*
+  入场动画「播完就摘」的版本。
+
+  为什么非摘不可：animation 只要还在（哪怕 fill-mode 是 none，只要
+  声明过 animation-name 且没结束）元素就成了 backdrop root，
+  后代的 backdrop-filter 只在这个 root 内部采样，采不到壁纸。
+  实测：遮罩带 fade-in/both 时弹层内像素标准差 11.28，
+  摘掉后 6.96，不模糊是 24.73——模糊量一样，差别全在这里。
+
+  JS 里用 animationend 摘类，另配一个兜底定时器
+  （prefers-reduced-motion 下动画可能被直接跳过，收不到事件）。
+*/
+.dialog-enter-backdrop {
+  animation: fade-in var(--dur-fast, 0.14s) ease-out both;
+}
+
+.dialog-enter {
+  animation: pop-in var(--dur-base, 0.2s) var(--ease-out-quint) both;
+}
+
+/* 弹层入场：轻微放大 + 淡入，比纯淡入更有「浮起来」的感觉 */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-pop-in {
+  animation: pop-in var(--dur-base, 0.2s) var(--ease-out-quint) both;
+}
+
+/*
+ * 图标磁贴的悬停微交互。
+ *
+ * transform 而不是改 margin/width：前者走合成层，几十个图标同时悬停也不掉帧。
+ * will-change 只加在 hover 上——常驻会让浏览器提前为每个磁贴建层，
+ * 书签多时内存很难看。
+ */
+.tile-lift {
+  transition:
+    transform var(--dur-base, 0.2s) var(--ease-out-quint),
+    box-shadow var(--dur-base, 0.2s) var(--ease-out-quint);
+}
+.tile-lift:hover {
+  transform: translateY(-2px) scale(1.02);
+}
+.tile-lift:active {
+  transform: translateY(0) scale(0.97);
+  transition-duration: var(--dur-fast, 0.14s);
+}
+
+/* 图标图片加载完成后的淡入，避免一格格「啪」地弹出来 */
+@keyframes icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.icon-in {
+  animation: icon-in var(--dur-base, 0.2s) var(--ease-out-quint) both;
+}
+
+/*
+ * 网格入场：整块轻轻淡入。
+ *
+ * ⚠ 这个动画跟「图标模糊」是死对头，别把它加回去。
+ *
+ * 只要 .bento-grid 上挂着 animation（哪怕关键帧里只有 opacity、
+ * 哪怕 animation-fill-mode 用的是 forwards 而动画早已播完），
+ * 网格就会被提升为 backdrop root：子元素磁贴的 backdrop-filter
+ * 从此只采样网格内部（空的），壁纸上的磨砂彻底失效。
+ * 实测数据（棋盘格壁纸下磁贴区域的像素标准差，越低越模糊）：
+ *   有 animation → 80.11（跟没开模糊一样）
+ *   无 animation →  2.17（真正的 20px 模糊）
+ * 上一版以为「删掉 transform 就行」，实测证明不行——
+ * 起作用的不是 transform，是 animation 本身。
+ *
+ * 所以这里用 animationend 把类摘掉（见 BentoGrid 的 useEffect），
+ * 动画只保留 0.32s，之后网格彻底不受 animation 影响。
+ * 位移仍然交给磁贴自己的 tile-lift。
+ */
+@keyframes grid-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 动画播放期间才挂这个类，播完必须摘掉 */
+.bento-grid-entering {
+  animation: grid-in var(--dur-slow, 0.32s) var(--ease-out-quint) both;
+}
+
+/* 小组件卡片：悬停时抬一下阴影，暗示可交互 */
+.tile-surface-hover {
+  transition: box-shadow var(--dur-base, 0.2s) var(--ease-out-quint);
+}
+
+/*
+ * 便签的占位文字。
+ * 浏览器默认 placeholder 是极淡的灰，强制浅色卡（白底）上几乎不可见。
+ * ::placeholder 无法用内联 style 指定，只能走变量 + 规则。
+ */
+.widget-note::placeholder {
+  color: var(--widget-sub, var(--muted-foreground));
+  opacity: 0.75;
+}
+
+/* 小组件里所有输入框的占位文字，同样理由 */
+.widget-field::placeholder {
+  color: var(--widget-sub, var(--muted-foreground));
+  opacity: 0.7;
+}
+
+.tile-surface-hover:hover {
+  box-shadow: 0 10px 32px -12px rgba(15, 23, 42, 0.28);
+}
+.dark .tile-surface-hover:hover {
+  box-shadow: 0 10px 32px -12px rgba(0, 0, 0, 0.55);
+}
+
+/*
+ * 无障碍：系统开了「减少动态效果」就把所有动画压到最短。
+ * 不能直接 animation: none——气泡提示、加载指示还得转，
+ * 只压时长和位移，功能不受影响。
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .tile-lift:hover,
+  .tile-lift:active {
+    transform: none;
+  }
+}
+
+/* 卡片性能优化，书签多时减少重绘 */
+.bookmark-card {
+  contain: layout style paint;
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border bg-card text-card-foreground;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm
+           font-medium transition-colors disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-primary text-primary-foreground hover:opacity-90;
+  }
+
+  .btn-ghost {
+    @apply btn hover:bg-secondary;
+  }
+
+  .input {
+    @apply w-full rounded-md border bg-card px-3 py-1.5 text-sm outline-none
+           transition-colors placeholder:text-muted-foreground focus:ring-2;
+    --tw-ring-color: var(--ring);
+  }
+
+  /* ----------------------------------------------------------------
+     液体玻璃（Liquid Glass）
+     参考 iOS/macOS 的玻璃材质：模糊 + 提饱和 + 内高光。
+     只加模糊会显得灰浊，saturate 让透出的背景色更鲜活，
+     内高光（inset shadow）给边缘一点厚度感。
+     ---------------------------------------------------------------- */
+  .glass {
+    background: rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(25px) saturate(180%);
+    -webkit-backdrop-filter: blur(25px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 8px 32px rgba(0, 0, 0, 0.16);
+  }
+
+  /* 浅色背景下用（无壁纸时） */
+  .glass-light {
+    background: color-mix(in srgb, var(--card) 72%, transparent);
+    backdrop-filter: blur(25px) saturate(160%);
+    -webkit-backdrop-filter: blur(25px) saturate(160%);
+    border: 1px solid var(--border);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.6),
+      0 8px 32px rgba(0, 0, 0, 0.06);
+  }
+
+  /* 深色玻璃，用于右键菜单、浮层 */
+  .glass-dark {
+    background: rgba(28, 28, 32, 0.82);
+    backdrop-filter: blur(30px) saturate(180%);
+    -webkit-backdrop-filter: blur(30px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 12px 40px rgba(0, 0, 0, 0.35);
+  }
+
+  /*
+    小组件专用的深/浅表面。
+
+    不透明度（--widget-alpha）和模糊（--widget-blur）都由外观设置下发，
+    见 App.tsx 里的内联变量。默认 62% / 28px，跟改之前完全一致。
+
+    深色底用 22,24,30，浅色底必须用白色本身而不是 var(--card)——
+    深色主题下 var(--card) 是近黑的，「调成浅色」就等于没效果。
+  */
+  .widget-dark {
+    background: rgba(22, 24, 30, var(--widget-alpha, 0.62));
+    backdrop-filter: blur(var(--widget-blur, 28px)) saturate(150%);
+    -webkit-backdrop-filter: blur(var(--widget-blur, 28px)) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.1),
+      0 8px 28px -8px rgba(0, 0, 0, 0.45);
+  }
+
+  .widget-light {
+    /*
+      浅色底加一个 0.2 的抬升：纯 alpha=0.2 的白卡在亮壁纸上几乎不可见，
+      加底之后再按滑块线性变化，低端也不至于糊成一片白。
+      62% → 0.70、100% → 1.0、20% → 0.36，范围比原来宽得多。
+    */
+    background: rgba(255, 255, 255, calc(0.2 + var(--widget-alpha, 0.62) * 0.8));
+    backdrop-filter: blur(var(--widget-blur, 28px)) saturate(150%);
+    -webkit-backdrop-filter: blur(var(--widget-blur, 28px)) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      0 8px 28px -10px rgba(15, 23, 42, 0.25);
+  }
+
+  /*
+    弹层卡片的表面（文件夹 / 书签管理 / 添加组件）。
+
+    跟小组件卡片刻意分开：弹层里全是要读的表单和列表，
+    小组件那套「62% + 28px 玻璃」的默认值放在这里会让背后的图标
+    直接透到标题和按钮上，读都读不清。所以这里默认 100% 实底。
+
+    用户可以往下调。调低时模糊必须跟着起来，否则透进来的是
+    清晰锐利的图标，比半透明壁纸难看得多——所以这里模糊量
+    由 alpha 反推，而不是再开一个滑块让人自己配。
+
+    --dialog-alpha 由 App.tsx 内联下发（0-1）。
+  */
+  .dialog-surface {
+    background: color-mix(
+      in srgb,
+      var(--card) calc(var(--dialog-alpha, 1) * 100%),
+      transparent
+    );
+    /*
+      模糊量由不透明度反推：实底 0px，越透越糊，最低 50% 时到 34px。
+
+      不单独开一个滑块是有意的——「透 + 不糊」这个组合没有意义，
+      透出来的是清晰锐利的图标，比半透明壁纸难看得多，
+      还会跟弹层里的文字抢注意力。绑在一起用户就不用想这件事。
+
+      系数取 34 是实测出来的：壁纸被拉伸到整屏后，原本 20px 的图案
+      实际有 70px 宽，15px 模糊只柔了边、中间还是清楚的（像素标准差
+      11.4，关掉模糊是 24.7）。34px 才真正把块糊成一片。
+    */
+    --dialog-blur: calc((1 - var(--dialog-alpha, 1)) * 68px);
+    backdrop-filter: blur(var(--dialog-blur, 0px)) saturate(150%);
+    -webkit-backdrop-filter: blur(var(--dialog-blur, 0px)) saturate(150%);
+    border: 1px solid var(--border);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 24px 60px -12px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* ----------------------------------------------------------------
+   拖拽状态
+   dnd-kit 会加这些属性，用它做视觉反馈
+   ---------------------------------------------------------------- */
+
+/* 被拖起的项：抬起、略微放大、阴影加深 */
+.dragging-tile {
+  opacity: 0.85;
+  cursor: grabbing !important;
+  z-index: 100;
+}
+
+/* 拖动时其它项不响应鼠标，避免误触 */
+.dragging-active .bookmark-tile:not(.dragging-tile) {
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+/* 触摸设备上禁用长按选中，否则拖拽会触发文字选择 */
+.no-select-during-drag {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* 拖到这个格子上停留够久：提示「松开就合并成文件夹」 */
+.merge-target {
+  outline: 2px dashed rgba(255, 255, 255, 0.75);
+  outline-offset: 3px;
+  border-radius: 16px;
+}
+
+.merge-target::after {
+  content: '松开合并';
+  position: absolute;
+  left: 50%;
+  bottom: -1.35rem;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  white-space: nowrap;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  pointer-events: none;
+  z-index: 30;
+}
+
+/* 图标、文件夹和单行组件共用内容高度，名称统一在下方。 */
+.bento-grid,
+.bento-preview {
+  --tile-surface: var(--tile-icon-size, 72px);
+  --tile-caption: 24px;
+}
+
+.bento-grid {
+  grid-auto-rows: calc(var(--tile-surface) + var(--tile-caption));
+}
+
+[data-icon-size='small'] { --tile-icon-size: 56px; }
+[data-icon-size='medium'] { --tile-icon-size: 72px; }
+[data-icon-size='large'] { --tile-icon-size: 88px; }
+
+.tile-square {
+  width: min(var(--tile-icon-size, var(--tile-surface, 56px)), 100%);
+  aspect-ratio: 1;
+  flex: none;
+  /* 图标变小也保留标题基线，与组件名称对齐。 */
+  margin-bottom: calc(var(--tile-surface, 56px) - min(var(--tile-icon-size, var(--tile-surface, 56px)), 100%));
+  border-radius: clamp(12px, calc(var(--tile-icon-size, 56px) * 0.22), 20px);
+}
+
+.tile-widget-surface {
+  --widget-radius: 16px;
+  border-radius: var(--widget-radius);
+  height: calc(100% - var(--tile-caption, 24px));
+}
+
+/*
+ * 磨砂背景。
+ *
+ * 只在设置了模糊强度时挂上：0 值保持完全透明，图标直接贴在背景上，
+ * 这是默认观感。开启后图标后面垫一层半透明卡片并模糊背后的内容，
+ * 壁纸上尤其明显——图标本身仍然清晰，模糊的只是它背后的东西。
+ * 用属性选择器而不是内联样式，省得把配置逐层传进每个磁贴。
+ */
+/*
+ * 磨砂玻璃的分层颜色。
+ * 之前用 62% 卡片色背景，在壁纸上像一块块白板；现在降到三分之一左右，
+ * 配合 saturate 让透出的背景色更鲜活，边框换成 inset 描边——
+ * 它不占盒模型空间，不会挤压图标内容。
+ */
+:root {
+  --frost-bg: color-mix(in srgb, var(--card) 34%, transparent);
+  --frost-edge: color-mix(in srgb, var(--card) 58%, transparent);
+  --frost-highlight: rgba(255, 255, 255, 0.5);
+  --frost-shadow: rgba(15, 23, 42, 0.16);
+}
+.dark {
+  --frost-bg: color-mix(in srgb, var(--card) 46%, transparent);
+  --frost-edge: color-mix(in srgb, #fff 12%, transparent);
+  --frost-highlight: rgba(255, 255, 255, 0.14);
+  --frost-shadow: rgba(0, 0, 0, 0.3);
+}
+
+/* 字母兜底自带渐变底色，不要被磨砂样式盖掉 */
+[data-icon-frost='true'] .tile-square:not(.tile-folder):not([data-fallback='true']) {
+  background: var(--frost-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--frost-edge),
+    inset 0 1px 0 var(--frost-highlight),
+    0 6px 16px -6px var(--frost-shadow);
+  -webkit-backdrop-filter: blur(var(--tile-icon-blur, 0px)) saturate(140%);
+  backdrop-filter: blur(var(--tile-icon-blur, 0px)) saturate(140%);
+}
+
+/* 空文件夹的底色与描边（描边用 inset 阴影，不占内容尺寸） */
+.tile-folder[data-empty='true'] {
+  background: var(--card);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.tile-folder[data-empty='true'][data-on-wallpaper='true'] {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+/* 多带一个 .tile-square 提高优先级，确保磨砂样式盖过空文件夹的默认底色 */
+[data-folder-frost='true'] .tile-folder.tile-square {
+  background: var(--frost-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--frost-edge),
+    inset 0 1px 0 var(--frost-highlight),
+    0 6px 16px -6px var(--frost-shadow);
+  -webkit-backdrop-filter: blur(var(--tile-folder-blur, 0px)) saturate(140%);
+  backdrop-filter: blur(var(--tile-folder-blur, 0px)) saturate(140%);
+}
+
+/* 磨砂开着时给图标更多呼吸空间，避免图片顶着玻璃边 */
+[data-icon-frost='true'] .tile-square:not(.tile-folder):not([data-fallback='true']) > img {
+  padding: 12%;
+}
+
+/* 磨砂开着时文件夹四宫格整体内缩，缩略图不再顶到外框边缘 */
+[data-folder-frost='true'] .tile-folder.tile-square > [data-folder-preview] {
+  inset: 12%;
+}
+
+/* ---------------------------------------------------------------- 设置浮窗 */
+
+/* 右侧抽屉：原生 dialog 定位到右缘，遮罩很淡方便边调边看 */
+.settings-dialog {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0 0 0 auto;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(440px, 100vw);
+  max-width: 100vw;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  overflow: visible;
+}
+.settings-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(140%);
+  border-left: 1px solid var(--border);
+  box-shadow: -16px 0 48px rgba(0, 0, 0, 0.18);
+  animation: settings-in 0.22s cubic-bezier(0.2, 0, 0.2, 1) both;
+}
+
+/* 浮窗内统一用主题色焦点环，不跟系统强调色（有的机器是橙色）跑偏 */
+.settings-panel :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@keyframes settings-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-panel {
+    animation: none;
+  }
+}
+
+.tile-label {
+  display: block;
+  width: 100%;
+  height: var(--tile-caption, 24px);
+  padding: 6px 2px 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--foreground);
+}
+
+.tile-label[data-on-wallpaper='true'] {
+  color: #fff;
+  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);
+}
