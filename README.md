@@ -4,6 +4,11 @@ WebDAV 双向同步的新标签页书签管理器，Chrome / Edge 扩展。
 
 数据完全存在你自己的 WebDAV 服务器上，不经过任何第三方。
 
+
+## 概览：
+
+<img width="2423" height="1166" alt="image" src="https://github.com/user-attachments/assets/a3faa3d4-8361-45d6-80af-98b74221264e" />
+
 ---
 
 ## 为什么是扩展而不是网页
