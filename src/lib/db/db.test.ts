@@ -36,6 +36,7 @@ describe('applyMergedData', () => {
     await db.tags.clear()
     await db.tabGroups.clear()
     await db.tabGroupItems.clear()
+    await db.widgets.clear()
   })
 
   it('写入合并结果', async () => {
@@ -44,6 +45,7 @@ describe('applyMergedData', () => {
       tags: [],
       tabGroups: [],
       tabGroupItems: [],
+      widgets: [],
     }))
 
     const all = await db.bookmarks.toArray()
@@ -58,6 +60,7 @@ describe('applyMergedData', () => {
       tags: [],
       tabGroups: [],
       tabGroupItems: [],
+      widgets: [],
     }))
 
     const ids = (await db.bookmarks.toArray()).map((x) => x.id)
@@ -76,6 +79,7 @@ describe('applyMergedData', () => {
       tags: [],
       tabGroups: [],
       tabGroupItems: [],
+      widgets: [],
     }))
 
     const all = await db.bookmarks.toArray()
@@ -91,6 +95,7 @@ describe('applyMergedData', () => {
       tags: [],
       tabGroups: [],
       tabGroupItems: [],
+      widgets: [],
     }))
 
     const got = await db.bookmarks.get('a')
@@ -100,7 +105,7 @@ describe('applyMergedData', () => {
   it('远端请求期间新增或编辑的书签会进入事务内的合并和返回快照', async () => {
     const { mergeAll } = await import('../sync/merge')
     await db.bookmarks.put(bm('old'))
-    const remote = { ...mergeAll({ bookmarks: [bm('old')], tags: [], tabGroups: [], tabGroupItems: [] }, null),
+    const remote = { ...mergeAll({ bookmarks: [bm('old')], tags: [], tabGroups: [], tabGroupItems: [], widgets: [] }, null),
       schemaVersion: 1, deviceId: 'test', generatedAt: '2027-01-01T00:00:00.000Z' }
     await db.bookmarks.bulkPut([bm('new'), { ...bm('old', '本地新标题'), updatedAt: '2027-01-02T00:00:00.000Z' }])
     const result = await applyMergedData((local) => mergeAll(local, remote))
@@ -119,6 +124,7 @@ describe('applyMergedData', () => {
       tags: [],
       tabGroups: [],
       tabGroupItems: [],
+      widgets: [],
     }))
 
     expect(await db.bookmarks.count()).toBe(0)

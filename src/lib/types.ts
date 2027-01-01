@@ -84,10 +84,52 @@ export interface RemoteSnapshot {
   tags: Tag[]
   tabGroups: TabGroup[]
   tabGroupItems: TabGroupItem[]
+  /**
+   * 跨设备共享的偏好项（v2 起）。
+   *
+   * 存成实体数组而不是单个对象，是为了能复用逐条合并逻辑：
+   * 每项有 id / updatedAt，两侧时间不同取较新者，多设备同时改
+   * 不同项时不会互相覆盖。
+   */
+  prefs?: SyncPref[]
+  /** 小组件实例（含便签正文、待办清单等内容），逐条按 updatedAt 合并 */
+  widgets?: SyncWidget[]
+  /**
+   * 网格布局（v2 起）。与 prefs 分开是因为合并规则不同——
+   * 布局只补本机缺的项，不覆盖本机已有顺序（见 sync/layoutMerge.ts）。
+   */
+  layout?: LayoutMap
+}
+
+/** 单个网格项的尺寸与顺序 */
+export interface TileLayout {
+  /** span 列数，1-4 */
+  w: number
+  /** span 行数，1-4 */
+  h: number
+  /** 网格中的顺序，越小越靠前 */
+  order: number
+}
+
+/** tileId → 布局 */
+export type LayoutMap = Record<string, TileLayout>
+
+/**
+ * 一条可同步的偏好项。
+ *
+ * 用「一条一项」而不是「一个巨大的 appearance 对象」的原因：
+ * 整对象同步时，A 设备改了主题、B 设备改了模糊度，后同步的一方
+ * 会把对方的改动整个盖掉。拆成一条一项后各自比较 updatedAt。
+ */
+export interface SyncPref {
+  /** 形如 'appearance.theme' / 'appearance.wallpaperDim' */
+  key: string
+  value: unknown
+  updatedAt: string
 }
 
 /** 当前快照格式版本 */
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 /** 同步配置（存在 chrome.storage.local） */
 export interface SyncConfig {
@@ -267,6 +309,18 @@ export interface WidgetState {
   data?: Record<string, unknown>
 }
 
+/**
+ * 落库（并参与同步）的小组件。
+ *
+ * 跟 WidgetState 的差别只有 updatedAt：WidgetState 是给 UI 用的视图模型，
+ * 不带时间戳；存进 IndexedDB 和推到远端时需要它来做逐条合并。
+ */
+export interface SyncWidget extends WidgetState {
+  updatedAt: string
+  /** 软删除标记，参与合并，让删除能正确传播 */
+  deletedAt?: string
+}
+
 /** 本机设备信息 */
 export interface DeviceInfo {
   /** 本机安装时生成的稳定 ID */
@@ -280,7 +334,7 @@ export interface DeviceInfo {
 
 /** 合并冲突记录，供 UI 展示 */
 export interface ConflictRecord {
-  entityType: 'bookmark' | 'tag' | 'tabGroup' | 'tabGroupItem'
+  entityType: 'bookmark' | 'tag' | 'tabGroup' | 'tabGroupItem' | 'widget'
   id: string
   localUpdatedAt: string
   remoteUpdatedAt: string

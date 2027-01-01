@@ -19,6 +19,7 @@ import type {
   Tag,
   TabGroup,
   TabGroupItem,
+  SyncWidget,
   RemoteSnapshot,
   ConflictRecord,
 } from '../types'
@@ -147,6 +148,17 @@ function tabGroupEqual(a: TabGroup, b: TabGroup): boolean {
   return a.title === b.title && (a.deletedAt ?? '') === (b.deletedAt ?? '')
 }
 
+function widgetEqual(a: SyncWidget, b: SyncWidget): boolean {
+  return (
+    a.type === b.type &&
+    (a.tone ?? 'auto') === (b.tone ?? 'auto') &&
+    !!a.collapsed === !!b.collapsed &&
+    // data 里是便签正文、待办清单这类自由结构，用序列化比较最省事
+    JSON.stringify(a.data ?? {}) === JSON.stringify(b.data ?? {}) &&
+    (a.deletedAt ?? '') === (b.deletedAt ?? '')
+  )
+}
+
 function tabGroupItemEqual(a: TabGroupItem, b: TabGroupItem): boolean {
   return (
     a.title === b.title &&
@@ -161,6 +173,7 @@ export interface LocalData {
   tags: Tag[]
   tabGroups: TabGroup[]
   tabGroupItems: TabGroupItem[]
+  widgets: SyncWidget[]
 }
 
 export interface FullMergeResult extends LocalData {
@@ -185,6 +198,7 @@ export function mergeAll(
     tags: [],
     tabGroups: [],
     tabGroupItems: [],
+    widgets: [],
   }
   const r = remote ?? empty
 
@@ -192,15 +206,35 @@ export function mergeAll(
   const tg = mergeEntity(local.tags, r.tags, 'tag', tagEqual)
   const grp = mergeEntity(local.tabGroups, r.tabGroups, 'tabGroup', tabGroupEqual)
   const itm = mergeEntity(local.tabGroupItems, r.tabGroupItems, 'tabGroupItem', tabGroupItemEqual)
+  // 小组件当普通实体合并：便签正文、待办清单都是用户内容，不能只留在本机
+  const wdg = mergeEntity(
+    local.widgets,
+    r.widgets ?? [],
+    'widget',
+    widgetEqual
+  )
 
   return {
     bookmarks: bm.merged,
     tags: tg.merged,
     tabGroups: grp.merged,
     tabGroupItems: itm.merged,
-    conflicts: [...bm.conflicts, ...tg.conflicts, ...grp.conflicts, ...itm.conflicts],
-    pulledCount: bm.pulledCount + tg.pulledCount + grp.pulledCount + itm.pulledCount,
-    pushCount: bm.toPush.length + tg.toPush.length + grp.toPush.length + itm.toPush.length,
+    widgets: wdg.merged,
+    conflicts: [
+      ...bm.conflicts,
+      ...tg.conflicts,
+      ...grp.conflicts,
+      ...itm.conflicts,
+      ...wdg.conflicts,
+    ],
+    pulledCount:
+      bm.pulledCount + tg.pulledCount + grp.pulledCount + itm.pulledCount + wdg.pulledCount,
+    pushCount:
+      bm.toPush.length +
+      tg.toPush.length +
+      grp.toPush.length +
+      itm.toPush.length +
+      wdg.toPush.length,
   }
 }
 
@@ -215,5 +249,6 @@ export function purgeTombstones(data: LocalData, retentionDays = 30): LocalData 
     tags: keep(data.tags),
     tabGroups: keep(data.tabGroups),
     tabGroupItems: keep(data.tabGroupItems),
+    widgets: keep(data.widgets),
   }
 }

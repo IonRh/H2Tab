@@ -10,7 +10,7 @@
  *   - 布局属于本机偏好，不该跟着 WebDAV 同步到别的设备（屏幕大小不同）
  */
 
-import type { Bookmark, TabGroup, WidgetState } from '../types'
+import type { Bookmark, TabGroup, WidgetState, LayoutMap } from '../types'
 
 /** 网格项的标识前缀，用来区分三类东西 */
 export type TileKind = 'bookmark' | 'folder' | 'widget'
@@ -33,18 +33,12 @@ export function rawId(tileId: string): string {
   return i >= 0 ? tileId.slice(i + 1) : tileId
 }
 
-/** 单个网格项的尺寸与顺序 */
-export interface TileLayout {
-  /** span 列数，1-4 */
-  w: number
-  /** span 行数，1-4 */
-  h: number
-  /** 网格中的顺序，越小越靠前 */
-  order: number
-}
-
-/** tileId → 布局 */
-export type LayoutMap = Record<string, TileLayout>
+/*
+  TileLayout / LayoutMap 定义在 types.ts 里。
+  因为 RemoteSnapshot 也要带布局，而 types.ts 不能反向 import 这个文件
+  （会成环），所以定义放底层，这里转出去让老调用方不用改。
+*/
+export type { TileLayout, LayoutMap } from '../types'
 
 export const DEFAULT_SPAN = 1
 export const MAX_SPAN = 4

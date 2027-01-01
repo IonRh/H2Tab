@@ -37,6 +37,25 @@ function copyExtensionAssets() {
 export default defineConfig({
   plugins: [react(), copyExtensionAssets(), buildBackground()],
 
+  /*
+    开发期代理：浏览器里直接开 dev server 时，WebDAV 服务器
+    （如本地的 scripts/mock-webdav.mjs）通常不返回 CORS 头，
+    fetch 会被浏览器拦掉，同步功能没法在预览里验证。
+    走 Vite 同源代理绕开。
+
+    只在 dev server 生效，构建产物里没有这段——扩展本身声明了
+    host_permissions，service worker 发起的请求不受 CORS 限制。
+  */
+  server: {
+    proxy: {
+      '/__dav': {
+        target: process.env.DAV_TARGET ?? 'http://127.0.0.1:8532',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/__dav/, ''),
+      },
+    },
+  },
+
   resolve: {
     alias: {
       '@': resolve(root, 'src'),

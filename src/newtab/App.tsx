@@ -42,6 +42,7 @@ import {
   type GridTile,
 } from '../lib/grid/layout'
 import { getGrid, saveGrid, type GridConfig } from '../lib/settings'
+import { loadWidgets, putWidget, removeWidgetRow } from '../lib/db/db'
 import { patchAppearance } from '../lib/appearance'
 import { TONE_LABELS } from '../lib/widgetTone'
 import type { SettingsTab } from '../options/App'
@@ -98,7 +99,23 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    getGrid().then(setGrid)
+    /*
+      布局从 config.grid 读，组件实例从 IndexedDB 读。
+
+      拆开是因为两者同步策略不同：布局是本机偏好（屏幕尺寸不同，
+      硬搬会错位），组件实例是用户内容（便签正文、待办清单），
+      必须跟着 WebDAV 走，所以提到了库里参与逐条合并。
+    */
+    Promise.all([getGrid(), loadWidgets()]).then(([cfg, widgets]) => {
+      // 库里有记录的以库为准；库里还没有的（升级前的老数据）用配置里的兜底
+      const byId = new Map(widgets.map((w) => [w.id, w]))
+      const merged = cfg.widgets.map((w) => byId.get(w.id) ?? w)
+      // 库里有、配置布局里没有的（另一台设备新加的组件）也要显示出来
+      for (const w of widgets) {
+        if (!merged.some((x) => x.id === w.id)) merged.push(w)
+      }
+      setGrid({ ...cfg, widgets: merged })
+    })
 
     // 设置页也能改网格（比如一键隐藏小组件），跟着刷新
     const supported = typeof chrome !== 'undefined' && chrome.storage?.onChanged
@@ -131,10 +148,43 @@ export function App() {
     return { ...storedGrid, layout: pruneLayout(storedGrid.layout, all) }
   }, [storedGrid, lib.loading, lib.bookmarks, lib.groups])
 
+  /*
+    config.grid 里存的那份 widgets 只留 id/type 占位，
+    真正的内容在 IndexedDB。
+
+    不整个清空是因为布局裁剪（pruneLayout）要靠这份列表知道
+    「哪些组件还活着」——传空数组的话，所有组件的位置记录都会被
+    当成孤儿删掉，用户排好的格子下次打开就散了。
+  */
+  const layoutOnlyWidgets = useCallback(
+    (ws: WidgetState[]) => ws.map((w) => ({ id: w.id, type: w.type })),
+    []
+  )
+
+  /**
+   * 写网格。
+   *
+   * 组件实例走 IndexedDB（要参与同步），布局走 config.grid（本机偏好）。
+   * 这里把两边拆开写，调用方仍然只需要拼一个完整的 GridConfig。
+   */
   const patchGrid = useCallback((next: GridConfig) => {
     setGrid(next)
-    saveGrid(next)
-  }, [])
+    const prev = storedGrid
+    // 只保存布局、列数、隐藏开关，组件内容不进 config.grid
+    void saveGrid({ ...next, widgets: layoutOnlyWidgets(next.widgets) })
+
+    // 组件新增/修改 → 落库；从列表里消失的 → 打墓碑
+    const nextIds = new Set(next.widgets.map((w) => w.id))
+    for (const w of next.widgets) {
+      const before = prev?.widgets.find((x) => x.id === w.id)
+      // 内容和元信息都没变就不用写，避免无意义地刷新 updatedAt
+      if (before && JSON.stringify(before) === JSON.stringify(w)) continue
+      void putWidget(w)
+    }
+    for (const w of prev?.widgets ?? []) {
+      if (!nextIds.has(w.id)) void removeWidgetRow(w.id)
+    }
+  }, [storedGrid, layoutOnlyWidgets])
 
   // ------------------------------------------------------------ 数据筛选
 

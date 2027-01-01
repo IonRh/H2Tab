@@ -35,11 +35,12 @@ function remote(patch: Partial<RemoteSnapshot> = {}): RemoteSnapshot {
     tags: [],
     tabGroups: [],
     tabGroupItems: [],
+    widgets: [],
     ...patch,
   }
 }
 
-const emptyLocal = { bookmarks: [], tags: [], tabGroups: [], tabGroupItems: [] }
+const emptyLocal = { bookmarks: [], tags: [], tabGroups: [], tabGroupItems: [], widgets: [] }
 
 describe('mergeAll — 书签', () => {
   it('本地新增的书签保留并标记待推送', () => {
@@ -218,6 +219,7 @@ describe('purgeTombstones', () => {
       tags: [],
       tabGroups: [],
       tabGroupItems: [],
+      widgets: [],
     }
 
     const result = purgeTombstones(data, 30)
@@ -226,5 +228,78 @@ describe('purgeTombstones', () => {
     expect(ids).toContain('活着的')
     expect(ids).toContain('刚删的')
     expect(ids).not.toContain('很久前删的')
+  })
+})
+
+describe('mergeAll — 小组件', () => {
+  const widget = (id: string, patch: Record<string, unknown> = {}) => ({
+    id,
+    type: 'note' as const,
+    updatedAt: T('2027-01-01T00:00:00.000Z'),
+    ...patch,
+  })
+
+  it('便签正文是用户内容，必须跟着同步', () => {
+    // 场景：A 电脑写了便签，B 电脑还没内容
+    const local = { ...emptyLocal, widgets: [widget('w-note', { data: { text: '在 A 写的' } })] }
+    const r = mergeAll(local, remote({ widgets: [] }))
+    expect(r.widgets).toHaveLength(1)
+    expect(r.widgets[0]?.data).toEqual({ text: '在 A 写的' })
+    expect(r.pushCount).toBeGreaterThan(0)
+  })
+
+  it('两台设备改不同组件，两条修改都保留', () => {
+    const local = {
+      ...emptyLocal,
+      widgets: [
+        widget('w-a', { updatedAt: T('2027-01-02T00:00:00.000Z'), data: { text: 'A 改的' } }),
+        widget('w-b', { updatedAt: T('2027-01-01T00:00:00.000Z'), data: { text: '旧' } }),
+      ],
+    }
+    const r = mergeAll(
+      local,
+      remote({
+        widgets: [
+          widget('w-a', { updatedAt: T('2027-01-01T00:00:00.000Z'), data: { text: '旧' } }),
+          widget('w-b', { updatedAt: T('2027-01-02T00:00:00.000Z'), data: { text: 'B 改的' } }),
+        ],
+      })
+    )
+
+    const byId = Object.fromEntries(r.widgets.map((w) => [w.id, w]))
+    expect(byId['w-a']?.data).toEqual({ text: 'A 改的' })
+    expect(byId['w-b']?.data).toEqual({ text: 'B 改的' })
+  })
+
+  it('内容相同只是时间戳不同，不记冲突', () => {
+    const local = {
+      ...emptyLocal,
+      widgets: [widget('w-note', { updatedAt: T('2027-01-02T00:00:00.000Z'), data: { text: '一样' } })],
+    }
+    const r = mergeAll(
+      local,
+      remote({ widgets: [widget('w-note', { updatedAt: T('2027-01-01T00:00:00.000Z'), data: { text: '一样' } })] })
+    )
+    expect(r.conflicts).toHaveLength(0)
+  })
+
+  it('删除用墓碑传播，不会复活', () => {
+    const iso = T('2027-01-02T00:00:00.000Z')
+    // 本地删了（打了墓碑）
+    const local = { ...emptyLocal, widgets: [widget('w-note', { deletedAt: iso, updatedAt: iso })] }
+    // 远端还是活的旧版本
+    const r = mergeAll(
+      local,
+      remote({ widgets: [widget('w-note', { updatedAt: T('2027-01-01T00:00:00.000Z') })] })
+    )
+    expect(r.widgets[0]?.deletedAt).toBe(iso)
+  })
+
+  it('远端没有 widgets 字段的旧快照能正常读', () => {
+    const local = { ...emptyLocal, widgets: [widget('w-note')] }
+    // 模拟 v1 快照：根本没有 widgets 字段
+    const old = remote({ widgets: undefined as never })
+    const r = mergeAll(local, old)
+    expect(r.widgets).toHaveLength(1)
   })
 })

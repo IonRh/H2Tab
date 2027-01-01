@@ -1,4 +1,5 @@
 import { getAppearance, saveAppearance } from './settings'
+import { touchAppearance } from './sync/prefs'
 import type { AppearanceConfig } from './types'
 
 /**
@@ -13,6 +14,13 @@ export function patchAppearance(patch: Partial<AppearanceConfig>): Promise<Appea
   const task = queue.then(async () => {
     const next = { ...(await getAppearance()), ...patch }
     await saveAppearance(next)
+    /*
+      同时记下这批字段的修改时间，供 WebDAV 同步比较。
+      记录的是 patch 而不是整个 next：只有用户真正改动的字段
+      才刷新时间戳，否则保存一次就会把所有字段都标记成「刚改过」，
+      同步时会无谓地盖掉另一台设备上的改动。
+    */
+    await touchAppearance(patch as Record<string, unknown>)
     return next
   })
   queue = task.catch(() => undefined)

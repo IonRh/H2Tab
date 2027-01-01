@@ -258,6 +258,11 @@ function SyncPanel({
         title="WebDAV 连接"
         desc="支持坚果云、Nextcloud、群晖、Alist 等任何标准 WebDAV 服务"
       >
+        <Hint>
+          同步范围：书签、标签、文件夹、小组件（含便签正文与待办清单）、
+          外观设置、图标与组件布局、本地壁纸。
+          WebDAV 账号密码和 AI 密钥只留在本机，不会上传。
+        </Hint>
         <Field label="服务器地址">
           <input
             value={config.serverUrl}

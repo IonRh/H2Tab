@@ -74,11 +74,25 @@ const hasChromeStorage = () =>
  * 扩展里走 chrome.storage；扩展外（vite dev 预览）退回 localStorage，
  * 这样预览时的设置改动也能保存，不会一刷新就回到默认值。
  */
+/**
+ * 两种存储都没有时的内存兜底。
+ *
+ * Node（单元测试）里 chrome.storage 和 localStorage 都不存在。
+ * 之前直接返回默认值、写入静默丢弃，表现是「设置保存成功但同步推出去
+ * 永远是默认配置」——不报错，极难排查。用内存兜底保证单次运行内一致。
+ */
+const memoryStore = new Map<string, unknown>()
+
 async function getOne<T>(key: string, fallback: T): Promise<T> {
   try {
     if (hasChromeStorage()) {
       const res = await chrome.storage.local.get(key)
       return { ...fallback, ...(res[key] ?? {}) } as T
+    }
+
+    if (typeof localStorage === 'undefined') {
+      const mem = memoryStore.get(key)
+      return { ...fallback, ...((mem as object) ?? {}) } as T
     }
 
     const raw = localStorage.getItem(key)
@@ -94,11 +108,15 @@ async function setKey(key: string, value: unknown): Promise<void> {
       await chrome.storage.local.set({ [key]: value })
       return
     }
+    if (typeof localStorage === 'undefined') {
+      memoryStore.set(key, value)
+      return
+    }
     // 扩展外兜底，并广播一个自定义事件让同页的 hook 感知变化
     localStorage.setItem(key, JSON.stringify(value))
     window.dispatchEvent(new CustomEvent('tabmark:setting-changed', { detail: { key, value } }))
   } catch {
-    // 存储不可用，忽略
+    memoryStore.set(key, value)
   }
 }
 
@@ -108,7 +126,35 @@ export const getAppearance = () => getOne(KEYS.appearance, DEFAULT_APPEARANCE)
 
 export const saveSyncConfig = (cfg: SyncConfig) => setKey(KEYS.sync, cfg)
 export const saveAIConfig = (cfg: AIConfig) => setKey(KEYS.ai, cfg)
-export const saveAppearance = (cfg: AppearanceConfig) => setKey(KEYS.appearance, cfg)
+/**
+ * 保存外观设置。
+ *
+ * 除写入本机配置外，还把每个字段的修改时间记到同步用的偏好表里。
+ *
+ * 放在这里而不是只在 patchAppearance 里做：saveAppearance 有多个调用方
+ * （设置页整体保存、同步引擎把远端值写回本机、壁纸切换），
+ * 只挂在一个入口上会漏掉其余路径——实测壁纸切换和同步回写都漏了，
+ * 导致这些改动永远同步不出去。
+ *
+ * 逐字段比对内容，只有真正变了的字段才刷新时间戳，
+ * 否则保存一次就把所有字段标成「刚改过」，同步时会无谓地盖掉别的设备。
+ */
+export const saveAppearance = async (cfg: AppearanceConfig): Promise<void> => {
+  const prev = await getOne(KEYS.appearance, DEFAULT_APPEARANCE)
+  await setKey(KEYS.appearance, cfg)
+
+  // 只记录真正的差异；值相同就保留原有时间戳
+  const changed: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(cfg)) {
+    const old = (prev as unknown as Record<string, unknown>)[k]
+    if (JSON.stringify(old) !== JSON.stringify(v)) changed[k] = v
+  }
+  if (Object.keys(changed).length) {
+    // 动态导入：settings 被 background 引用，静态导入 prefs 会连带拖入同步栈
+    const { touchAppearance } = await import('./sync/prefs')
+    await touchAppearance(changed)
+  }
+}
 
 /**
  * 网格的持久化结构。
