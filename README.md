@@ -7,7 +7,8 @@ WebDAV 双向同步的新标签页书签管理器，Chrome / Edge 扩展。
 
 ## 概览：
 
-<img width="2423" height="1166" alt="image" src="https://github.com/user-attachments/assets/a3faa3d4-8361-45d6-80af-98b74221264e" />
+<img width="1440" height="1000" alt="step2" src="https://github.com/user-attachments/assets/b8c6a73e-78a6-4267-98b3-b7063975002f" />
+
 
 ---
 
