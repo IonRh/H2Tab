@@ -665,3 +665,114 @@ body {
   color: #fff;
   text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);
 }
+
+/*
+ * 同步状态 / 书签概览的窄卡片排版。
+ *
+ * 这两个卡默认 2×1，但用户可以把它们拖成 1×1——此时内容区只有 72px 宽，
+ * 「上次同步 / 2 小时前」这类左右对齐的标签和数值会互相压住。
+ * 用容器查询按卡片自身宽度切换：窄了就隐藏标签、把数值竖排，
+ * 标签并没有丢，仍留在无障碍树里。
+ */
+.sync-card-wrap,
+.stats-card-wrap {
+  container-type: inline-size;
+}
+
+@container (max-width: 110px) {
+  .sync-card {
+    gap: 1px;
+    padding: 2px 4px;
+  }
+
+  .sync-card dl {
+    row-gap: 0;
+  }
+
+  .sync-row {
+    justify-content: center;
+  }
+
+  .sync-row dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .sync-row dd {
+    font-size: 10px;
+  }
+
+  .sync-action {
+    font-size: 10px;
+    padding-top: 1px;
+    padding-bottom: 1px;
+    gap: 2px;
+  }
+
+  .stats-card {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0;
+    padding: 2px 6px;
+  }
+
+  .stats-card dt {
+    font-size: 9px;
+  }
+}
+
+/*
+ * 倒数日：字号跟着卡片尺寸走。
+ *
+ * 卡片能从 1×1 拖到 4×2，写死 18px 的数字在 2 格宽里显得空，
+ * 在 1×1 里又挤。用容器查询单位 cqw 按内容宽度缩放，
+ * 再用 clamp 兜住上下限，几个尺寸下都保持同一个视觉比例。
+ */
+.countdown-box {
+  container-type: size;
+}
+
+/* 内容区实际可用高度：1×1 ≈ 62px，2×1 = 72px，同一把尺子判断 */
+.countdown-inner {
+  container-type: normal;
+}
+
+.countdown-inner {
+  line-height: 1;
+  overflow: hidden;
+}
+
+.countdown-days {
+  font-size: clamp(1rem, 22cqw, 2.75rem);
+  line-height: 1;
+}
+
+.countdown-meta {
+  margin-top: 0.3em;
+  max-width: 100%;
+  font-size: clamp(9px, 8cqw, 12px);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 固定的窄卡（内容宽 ≈70px）只放得下「数字 + 日期」两行，
+ * 「剩余/已过」省掉；2×1 起步有 154px 宽，三行都放得下。
+ */
+@container (max-width: 110px) {
+  .countdown-state {
+    display: none;
+  }
+  .countdown-days {
+    font-size: clamp(1rem, 26cqw, 1.75rem);
+  }
+  .countdown-meta {
+    margin-top: 0.15em;
+    font-size: 9px;
+  }
+}

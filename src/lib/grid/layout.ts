@@ -181,8 +181,10 @@ export const WIDGET_DEFAULT_SPAN: Record<string, { w: number; h: number }> = {
   quote: { w: 2, h: 1 },
   recent: { w: 2, h: 2 },
   top: { w: 2, h: 2 },
-  stats: { w: 2, h: 2 },
-  sync: { w: 2, h: 2 },
+  stats: { w: 2, h: 1 },
+  sync: { w: 2, h: 1 },
+  record: { w: 2, h: 2 },
+  text: { w: 2, h: 1 },
   capture: { w: 2, h: 1 },
 }
 

@@ -72,6 +72,7 @@ export function App() {
   const [menu, setMenu] = useState<
     | { x: number; y: number; kind: 'bookmark'; bookmark: Bookmark }
     | { x: number; y: number; kind: 'folder'; group: TabGroup }
+    | { x: number; y: number; kind: 'folderBookmark'; bookmark: Bookmark }
     | { x: number; y: number; kind: 'widget'; widgetId: string; widgetType?: string }
     | null
   >(null)
@@ -381,6 +382,12 @@ export function App() {
     setMenu({ x: e.clientX, y: e.clientY, kind: 'bookmark', bookmark: b })
   }
 
+  const onFolderBookmarkContextMenu = (e: React.MouseEvent, b: Bookmark) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setMenu({ x: e.clientX, y: e.clientY, kind: 'folderBookmark', bookmark: b })
+  }
+
   /** 文件夹和小组件的右键由网格层统一接管（它们的 DOM 外层不是书签） */
   const onTileContextMenu = useCallback((e: React.MouseEvent, tile: GridTile) => {
     e.preventDefault()
@@ -540,15 +547,6 @@ export function App() {
               onToast={showToast}
               onSync={handleSync}
               syncing={syncing}
-              onRemoveWidget={(id) => {
-                if (!grid) return
-                const left = grid.widgets.filter((w) => w.id !== id)
-                // 布局表里对应项也要清掉，否则会留下一条指向已删组件的记录
-                const layout = { ...grid.layout }
-                delete layout[TILE_ID.widget(id)]
-                patchGrid({ ...grid, widgets: left, layout })
-                showToast('已移除组件')
-              }}
               onWidgetData={(id, data) => {
                 if (!grid) return
                 patchGrid({
@@ -592,7 +590,7 @@ export function App() {
           menu={menu}
           onClose={() => setMenu(null)}
           onEditBookmark={() => {
-            if (menu.kind !== 'bookmark') return
+            if (menu.kind !== 'bookmark' && menu.kind !== 'folderBookmark') return
             setEditingBookmark(menu.bookmark)
             setMenu(null)
           }}
@@ -613,8 +611,14 @@ export function App() {
             setMenu(null)
             showToast('已删除')
           }}
+          onRemoveFromFolder={() => {
+            if (menu.kind !== 'folderBookmark') return
+            lib.moveToFolder(menu.bookmark.id, undefined)
+            setMenu(null)
+            showToast(`「${menu.bookmark.title}」已移出文件夹`)
+          }}
           onOpenNew={() => {
-            if (menu.kind !== 'bookmark') return
+            if (menu.kind !== 'bookmark' && menu.kind !== 'folderBookmark') return
             window.open(menu.bookmark.url, '_blank')
             setMenu(null)
           }}
@@ -706,16 +710,12 @@ export function App() {
           onOpen={(b) => {
             openGroupedBookmark(b)
           }}
-          onRemove={async (b) => {
-            await lib.moveToFolder(b.id, undefined)
-            showToast(`「${b.title}」已移出`)
-          }}
           onAdd={async (b) => {
             await lib.moveToFolder(b.id, openedFolder.id)
             showToast(`已移入「${b.title}」`)
           }}
           // 弹的是最外层的 AddBookmarkDialog（z-[60]），会浮在文件夹之上
-          onEdit={(b) => setEditingBookmark(b)}
+          onContextMenu={onFolderBookmarkContextMenu}
         />
       )}
 
@@ -868,6 +868,7 @@ function EmptyState({
 type MenuTarget =
   | { x: number; y: number; kind: 'bookmark'; bookmark: Bookmark }
   | { x: number; y: number; kind: 'folder'; group: TabGroup }
+  | { x: number; y: number; kind: 'folderBookmark'; bookmark: Bookmark }
   | { x: number; y: number; kind: 'widget'; widgetId: string; widgetType?: string }
 
 interface MenuAction {
@@ -892,6 +893,7 @@ function ContextMenu({
   onTogglePin,
   onArchive,
   onDelete,
+  onRemoveFromFolder,
   onOpenNew,
   onOpenFolder,
   onRenameFolder,
@@ -907,6 +909,7 @@ function ContextMenu({
   onTogglePin: () => void
   onArchive: () => void
   onDelete: () => void
+  onRemoveFromFolder: () => void
   onOpenNew: () => void
   onOpenFolder: () => void
   onRenameFolder: (title: string) => void
@@ -926,10 +929,20 @@ function ContextMenu({
   let subtitle = ''
   let items: MenuAction[]
 
-  if (menu.kind === 'bookmark') {
+  if (menu.kind === 'bookmark' || menu.kind === 'folderBookmark') {
     const b = menu.bookmark
     subtitle = `${relativeTime(b.createdAt)} · ${hostOf(b.url)}`
-    items = [
+    items = menu.kind === 'folderBookmark'
+      ? [
+          { icon: <ExternalLink className="w-3.5 h-3.5" />, label: '在新标签页打开', action: onOpenNew },
+          { icon: <Pencil className="w-3.5 h-3.5" />, label: '编辑…', action: onEditBookmark },
+          {
+            icon: <FolderOpen className="w-3.5 h-3.5" />,
+            label: '移出文件夹',
+            action: onRemoveFromFolder,
+          },
+        ]
+      : [
       { icon: <ExternalLink className="w-3.5 h-3.5" />, label: '在新标签页打开', action: onOpenNew },
       { icon: <Pencil className="w-3.5 h-3.5" />, label: '编辑…', action: onEditBookmark },
       {
@@ -989,7 +1002,14 @@ function ContextMenu({
   const y = Math.min(menu.y, window.innerHeight - 230)
 
   return (
-    <div className="fixed inset-0 z-40" onClick={onClose} onContextMenu={(e) => e.preventDefault()}>
+    /*
+      层级必须压在所有弹层之上。
+      文件夹弹层是 z-50（还自带一层半透明遮罩），菜单如果留在 z-40，
+      在文件夹里右键书签时整块会被遮罩压暗、点击也被拦掉。
+      编辑弹窗是 z-[60]，菜单点「编辑…」时会自己先 setMenu(null)，
+      所以抬到 z-[100] 不会挡住它。
+    */
+    <div className="fixed inset-0 z-[100]" onClick={onClose} onContextMenu={(e) => e.preventDefault()}>
       <div
         ref={panelRef}
         className="absolute min-w-[190px] py-1 rounded-lg shadow-xl"

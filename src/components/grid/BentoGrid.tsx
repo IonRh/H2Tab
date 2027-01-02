@@ -79,7 +79,6 @@ interface Props {
   onToast: (msg: string) => void
   onSync: () => void
   syncing: boolean
-  onRemoveWidget: (id: string) => void
   onWidgetData: (id: string, data: Record<string, unknown>) => void
   /** 「新书签」组件用 */
   onAddBookmark?: (b: Bookmark) => Promise<void>
@@ -123,7 +122,6 @@ export function BentoGrid({
   onToast,
   onSync,
   syncing,
-  onRemoveWidget,
   onWidgetData,
   onAddBookmark,
   onManualAddBookmark,
@@ -305,11 +303,11 @@ export function BentoGrid({
             onTileContextMenu={onTileContextMenu}
             onOpenFolder={onOpenFolder}
             onResize={onResize}
+            onEditWidget={onEditWidget}
             onWallpaper={onWallpaper}
             onSync={onSync}
             syncing={syncing}
-            onRemoveWidget={onRemoveWidget}
-            onWidgetData={onWidgetData}
+                onWidgetData={onWidgetData}
             onAddBookmark={onAddBookmark}
             onManualAddBookmark={onManualAddBookmark}
             onOpenBookmarkManager={onOpenBookmarkManager}
@@ -359,8 +357,7 @@ export function BentoGrid({
               onToast={onToast}
               onSync={onSync}
               syncing={syncing}
-              onRemoveWidget={onRemoveWidget}
-              onWidgetData={onWidgetData}
+                    onWidgetData={onWidgetData}
               onAddBookmark={onAddBookmark}
               onManualAddBookmark={onManualAddBookmark}
               onOpenBookmarkManager={onOpenBookmarkManager}
@@ -393,8 +390,7 @@ export function BentoGrid({
               onWallpaper={onWallpaper}
               onSync={onSync}
               syncing={syncing}
-              onRemoveWidget={onRemoveWidget}
-              onWidgetData={onWidgetData}
+                    onWidgetData={onWidgetData}
               onAddBookmark={onAddBookmark}
               onManualAddBookmark={onManualAddBookmark}
               onOpenBookmarkManager={onOpenBookmarkManager}
@@ -438,7 +434,6 @@ function SortableTile({
   onToast: (m: string) => void
   onSync: () => void
   syncing: boolean
-  onRemoveWidget: (id: string) => void
   onWidgetData: (id: string, d: Record<string, unknown>) => void
   onAddBookmark?: (b: Bookmark) => Promise<void>
   onManualAddBookmark?: () => void
@@ -467,8 +462,8 @@ function SortableTile({
       className={`${isDragging ? 'dragging-tile' : 'group/tile relative min-w-0'}${
         mergeTarget ? ' merge-target' : ''
       }`}
-      onDoubleClick={() => {
-        // 双击小组件进入编辑（便签、待办、倒数日都能在这里改）
+      onDoubleClick={(e) => {
+        if ((e.target as Element).closest('button,input,textarea,select,label')) return
         if (tile.kind === 'widget' && tile.widgetId) onEditWidget(tile.widgetId)
       }}
       onContextMenu={(e) => {
@@ -488,7 +483,6 @@ function SortableTile({
         onWallpaper={rest.onWallpaper}
         onSync={rest.onSync}
         syncing={rest.syncing}
-        onRemoveWidget={rest.onRemoveWidget}
         onWidgetData={rest.onWidgetData}
         onAddBookmark={rest.onAddBookmark}
         onManualAddBookmark={rest.onManualAddBookmark}
@@ -519,10 +513,10 @@ function StaticTile({
   onTileContextMenu: (e: React.MouseEvent, tile: GridTile) => void
   onOpenFolder: (g: TabGroup) => void
   onResize: (id: string, w: number, h: number) => void
+  onEditWidget: (id: string) => void
   onWallpaper: boolean
   onSync: () => void
   syncing: boolean
-  onRemoveWidget: (id: string) => void
   onWidgetData: (id: string, d: Record<string, unknown>) => void
   onAddBookmark?: (b: Bookmark) => Promise<void>
   onManualAddBookmark?: () => void
@@ -560,7 +554,6 @@ function TileContent({
   onWallpaper,
   onSync,
   syncing,
-  onRemoveWidget,
   onWidgetData,
   onAddBookmark,
   onManualAddBookmark,
@@ -579,7 +572,6 @@ function TileContent({
   onWallpaper: boolean
   onSync: () => void
   syncing: boolean
-  onRemoveWidget: (id: string) => void
   onWidgetData: (id: string, d: Record<string, unknown>) => void
   onAddBookmark?: (b: Bookmark) => Promise<void>
   onManualAddBookmark?: () => void
@@ -607,7 +599,6 @@ function TileContent({
         onWallpaper={onWallpaper}
         onSync={onSync}
         syncing={syncing}
-        onRemove={() => onRemoveWidget(tile.widgetId!)}
         onDataChange={(d) => onWidgetData(tile.widgetId!, d)}
         onAdd={onAddBookmark}
         onManualAdd={onManualAddBookmark}

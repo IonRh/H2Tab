@@ -286,6 +286,8 @@ export type WidgetType =
   /** 世界时钟 */
   | 'worldclock'
   /** 每日格言 */
+  | 'record'
+  | 'text'
   | 'quote'
 
 /**

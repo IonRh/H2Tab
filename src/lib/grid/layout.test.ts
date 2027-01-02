@@ -337,3 +337,13 @@ describe('多标签页新增书签', () => {
     expect(buildTiles(current, [], [], shared).map(t => t.id)).toEqual(current.map(b => TILE_ID.bookmark(b.id)))
   })
 })
+
+it('同步状态和书签概览采用书签管理的默认尺寸，保留已保存的尺寸', () => {
+  const capture = defaultSpanFor(TILE_ID.widget('capture'))
+  expect(capture).toEqual({ w: 2, h: 1 })
+  for (const type of ['stats', 'sync']) {
+    const id = TILE_ID.widget(type)
+    expect(spanOf(id, {}, type)).toEqual(capture)
+    expect(spanOf(id, { [id]: { w: 3, h: 2, order: 1 } }, type)).toEqual({ w: 3, h: 2 })
+  }
+})

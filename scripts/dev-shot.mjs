@@ -18,7 +18,7 @@ import WebSocket from 'ws'
 // 通过环境变量覆盖，不同系统和安装方式下 Chrome 的路径不一样
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 
-const [, , url, out, waitArg, scriptPath, profileArg, afterPath, preloadPath] = process.argv
+const [, , url, out, waitArg, scriptPath, profileArg, afterPath, preloadPath, viewportWidth] = process.argv
 if (!url || !out) {
   console.error(
     '用法: node scripts/dev-shot.mjs <url> <out.png> [waitMs] [script.js] [profileDir] [afterReload.js] [preload.js]'
@@ -89,11 +89,12 @@ const send = (method, params = {}) =>
 
 await send('Page.enable')
 await send('Runtime.enable')
+const mobileWidth = Number(viewportWidth)
 await send('Emulation.setDeviceMetricsOverride', {
-  width: 1440,
+  width: Number.isInteger(mobileWidth) && mobileWidth >= 320 ? mobileWidth : 1440,
   height: 1000,
   deviceScaleFactor: 1,
-  mobile: false,
+  mobile: Number.isInteger(mobileWidth) && mobileWidth >= 320,
 })
 /*
   preload：在页面任何脚本之前注入，用来 mock 扩展 API（chrome.bookmarks 之类）。

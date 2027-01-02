@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
-  Play,
-  Pause,
-  RotateCcw,
   ChevronLeft,
   ChevronRight,
   Plus,
+  RotateCcw,
+  Pencil,
   Trash2,
   Check,
 } from 'lucide-react'
 import { dailyQuote } from '../../lib/quote'
 import { lunarText } from '../../lib/lunar'
+import { CITIES, WEEK, WORK_DAYS, dateKey, daysUntil, text, type WidgetData } from '../../lib/widgets/preferences'
+import { useWidgetNow } from './useWidgetNow'
+import { durationText } from './TimerWidgets'
 
 /* ================================================================
    这一组都是纯本地工具：不请求网络、不依赖任何接口。
@@ -21,51 +23,38 @@ interface Style {
   color: string
   subColor: string
   onWallpaper: boolean
+  data?: WidgetData
 }
 
 /* ---------------------------------------------------------------- 时钟 */
 
-export function ClockWidget({ color, subColor }: Style) {
-  const [now, setNow] = useState(new Date())
-
-  useEffect(() => {
-    // 对齐到秒边界再起步，否则每秒的跳动会看起来很碎
-    const tick = () => setNow(new Date())
-    const t = window.setInterval(tick, 1000)
-    return () => window.clearInterval(t)
-  }, [])
-
-  const hh = String(now.getHours()).padStart(2, '0')
-  const mm = String(now.getMinutes()).padStart(2, '0')
-  const ss = String(now.getSeconds()).padStart(2, '0')
-
-  return (
-    <div className="h-full w-full flex flex-col items-center justify-center gap-0.5 [container-type:inline-size]">
-      <span className="text-[clamp(0.75rem,21cqw,1.5rem)] font-semibold tabular-nums leading-none" style={{ color }}>
-        {hh}:{mm}:{ss}
-      </span>
-      <span className="text-[10px]" style={{ color: subColor }}>
-        {now.getMonth() + 1}月{now.getDate()}日 周{'日一二三四五六'[now.getDay()]}
-      </span>
-    </div>
-  )
+export function ClockWidget({ color, subColor, data }: Style) {
+  const now = useWidgetNow(data?.seconds === false ? 5000 : 1000)
+  const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit',
+    second: data?.seconds === false ? undefined : '2-digit', hourCycle: data?.format === '12' ? 'h12' : 'h23',
+  }).format(now)
+  return <div className="flex h-full flex-col items-center justify-center gap-0.5 [container-type:inline-size]">
+    <time className="text-[clamp(0.75rem,16cqw,1.5rem)] font-semibold tabular-nums" style={{ color }}>{time}</time>
+    {data?.showDate !== false && <span className="text-xs" style={{ color: subColor }}>{now.getMonth() + 1}月{now.getDate()}日 周{WEEK[now.getDay()]}</span>}
+  </div>
 }
 
 /* ---------------------------------------------------------------- 日历 */
 
-export function CalendarWidget({ color, subColor }: Style) {
-  const today = new Date()
+export function CalendarWidget({ color, subColor, data }: Style) {
+  const today = useWidgetNow(5000)
+  const sunday = data?.weekStart === 'sunday'
   const [cursor, setCursor] = useState({ y: today.getFullYear(), m: today.getMonth() })
 
   const grid = useMemo(() => {
     const first = new Date(cursor.y, cursor.m, 1)
     const daysInMonth = new Date(cursor.y, cursor.m + 1, 0).getDate()
     // 周一为一周起点：把周日的 0 映射成 7
-    const lead = (first.getDay() + 6) % 7
+    const lead = (first.getDay() + (sunday ? 0 : 6)) % 7
     const cells: (number | null)[] = Array(lead).fill(null)
     for (let d = 1; d <= daysInMonth; d++) cells.push(d)
     return cells
-  }, [cursor])
+  }, [cursor, sunday])
 
   const shift = (delta: number) => {
     const m = cursor.m + delta
@@ -80,19 +69,19 @@ export function CalendarWidget({ color, subColor }: Style) {
   return (
     <div className="h-full flex flex-col gap-1">
       <div className="flex items-center justify-between shrink-0">
-        <button onClick={() => shift(-1)} className="p-0.5 opacity-50 hover:opacity-100">
+        <button onClick={() => shift(-1)} className="grid size-7 place-items-center rounded hover:bg-[var(--widget-fill)]" aria-label="上个月">
           <ChevronLeft className="w-3 h-3" style={{ color }} />
         </button>
-        <span className="text-[10px] font-medium" style={{ color }}>
+        <button title="返回本月" onClick={() => setCursor({ y: today.getFullYear(), m: today.getMonth() })} className="min-h-7 rounded px-1 text-xs hover:bg-[var(--widget-fill)]" style={{ color }}>
           {cursor.y}年{cursor.m + 1}月
-        </span>
-        <button onClick={() => shift(1)} className="p-0.5 opacity-50 hover:opacity-100">
+        </button>
+        <button onClick={() => shift(1)} className="grid size-7 place-items-center rounded hover:bg-[var(--widget-fill)]" aria-label="下个月">
           <ChevronRight className="w-3 h-3" style={{ color }} />
         </button>
       </div>
 
       <div className="grid grid-cols-7 gap-px text-center shrink-0">
-        {['一', '二', '三', '四', '五', '六', '日'].map((d) => (
+        {[...(sunday ? WEEK : '一二三四五六日')].map((d) => (
           <span key={d} className="text-[8px]" style={{ color: subColor }}>
             {d}
           </span>
@@ -106,7 +95,8 @@ export function CalendarWidget({ color, subColor }: Style) {
         {grid.map((d, i) => (
           <span
             key={i}
-            className="text-[9px] flex items-center justify-center rounded-sm tabular-nums"
+            className="flex min-h-4 flex-col items-center justify-center rounded-sm text-[10px] tabular-nums"
+            aria-current={d && isToday(d) ? 'date' : undefined}
             style={{
               color: d ? color : 'transparent',
               background: d && isToday(d) ? 'rgba(128,128,128,0.3)' : 'transparent',
@@ -114,6 +104,7 @@ export function CalendarWidget({ color, subColor }: Style) {
             }}
           >
             {d ?? ''}
+            {d && data?.lunar === true && <span className="text-[8px] leading-none" style={{ color: subColor }}>{lunarDay(new Date(cursor.y, cursor.m, d))}</span>}
           </span>
         ))}
       </div>
@@ -121,226 +112,48 @@ export function CalendarWidget({ color, subColor }: Style) {
   )
 }
 
-/* ---------------------------------------------------------------- 倒数日 */
-
-export function CountdownWidget({
-  color,
-  subColor,
-  data,
-  onData,
-}: Style & { data?: Record<string, unknown>; onData: (d: Record<string, unknown>) => void }) {
-  const [title, setTitle] = useState((data?.title as string) ?? '')
-  const [date, setDate] = useState((data?.date as string) ?? '')
-  const [editing, setEditing] = useState(!data?.date)
-  const savedTitle = data?.title as string | undefined
-  const savedDate = data?.date as string | undefined
-  useEffect(() => {
-    setTitle(savedTitle ?? '')
-    setDate(savedDate ?? '')
-    setEditing(!savedDate)
-  }, [savedTitle, savedDate])
-
-  const days = useMemo(() => {
-    if (!date) return null
-    const target = new Date(date + 'T00:00:00')
-    if (Number.isNaN(target.getTime())) return null
-    const t = new Date()
-    t.setHours(0, 0, 0, 0)
-    return Math.round((target.getTime() - t.getTime()) / 86400000)
-  }, [date])
-
-  if (editing || days === null) {
-    return (
-      <div className="h-full flex flex-col gap-1 justify-center">
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="事件名称"
-          className="w-full px-1.5 py-1 rounded text-[10px] bg-transparent outline-none"
-          style={{ color, border: `1px solid ${subColor}55` }}
-        />
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="w-full px-1.5 py-1 rounded text-[10px] bg-transparent outline-none"
-          style={{ color, border: `1px solid ${subColor}55` }}
-        />
-        <button
-          onClick={() => {
-            if (!date) return
-            onData({ title, date })
-            setEditing(false)
-          }}
-          disabled={!date}
-          className="py-1 rounded text-[10px] disabled:opacity-40"
-          style={{ background: 'rgba(128,128,128,0.2)', color }}
-        >
-          保存
-        </button>
-      </div>
-    )
-  }
-
-  const label = days === 0 ? '就是今天' : days > 0 ? '还有' : '已过'
-
-  return (
-    <button
-      onClick={() => setEditing(true)}
-      className="w-full h-full flex flex-col items-center justify-center gap-0.5"
-      title="点击修改"
-    >
-      <span className="text-[10px] truncate max-w-full" style={{ color: subColor }}>
-        {title || '倒数日'}
-      </span>
-      <span className="text-[clamp(0.75rem,21cqw,1.5rem)] font-semibold tabular-nums leading-none" style={{ color }}>
-        {days === 0 ? '🎉' : Math.abs(days)}
-      </span>
-      <span className="text-[9px]" style={{ color: subColor }}>
-        {label} {days === 0 ? '' : '天'}
-      </span>
-    </button>
-  )
+function lunarDay(date: Date) {
+  try { return lunarText(date) } catch { return '' }
 }
 
-/* ---------------------------------------------------------------- 下班倒计时 */
-
-export function OffWorkWidget({ color, subColor }: Style) {
-  const [now, setNow] = useState(new Date())
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 1000)
-    return () => window.clearInterval(t)
-  }, [])
-
-  // 默认 18:00 下班；周末显示「休息」
-  const OFF_HOUR = 18
-  const end = new Date(now)
-  end.setHours(OFF_HOUR, 0, 0, 0)
-
-  const weekend = now.getDay() === 0 || now.getDay() === 6
-  const diff = Math.max(0, end.getTime() - now.getTime())
-  const h = Math.floor(diff / 3600000)
-  const m = Math.floor((diff % 3600000) / 60000)
-  const s = Math.floor((diff % 60000) / 1000)
-
-  return (
-    <div className="h-full flex flex-col items-center justify-center gap-0.5">
-      <span className="text-[10px]" style={{ color: subColor }}>
-        {weekend ? '今天周末' : diff === 0 ? '已下班' : '距离下班'}
-      </span>
-      <span className="text-xl font-semibold tabular-nums leading-none" style={{ color }}>
-        {weekend || diff === 0
-          ? '—'
-          : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`}
-      </span>
-      <span className="text-[9px]" style={{ color: subColor }}>
-        {OFF_HOUR}:00 下班
-      </span>
-    </div>
-  )
+export function CountdownWidget({ color, subColor, data }: Style) {
+  const date = text(data, 'date')
+  const days = daysUntil(date, dateKey(useWidgetNow(5000)), data?.yearly === true)
+  return <div className="countdown-box flex h-full flex-col items-center justify-center text-center" style={{ color }}>
+    {days === null ? (
+      <span className="text-xs" style={{ color: subColor }}>编辑组件以设置日期</span>
+    ) : (
+      <div className="countdown-inner flex w-full flex-col items-center justify-center gap-0 leading-none">
+        <strong className="countdown-days font-semibold tabular-nums">{days === 0 ? '今天' : Math.abs(days)}</strong>
+        <span className="countdown-meta tabular-nums" style={{ color: subColor }}>
+          <span className="countdown-date">{date}</span>
+          {days !== 0 && (
+            <span className="countdown-state">
+              {' · '}
+              {days > 0 ? '剩余' : '已过'}
+              {data?.yearly === true ? ' · 每年' : ''}
+            </span>
+          )}
+        </span>
+      </div>
+    )}
+  </div>
 }
 
-/* ---------------------------------------------------------------- 番茄钟 */
-
-export function PomodoroWidget({ color, subColor }: Style) {
-  const DURATION = 25 * 60
-  const [left, setLeft] = useState(DURATION)
-  const [running, setRunning] = useState(false)
-  const timer = useRef<number>()
-
-  useEffect(() => {
-    if (!running) return
-    timer.current = window.setInterval(() => {
-      setLeft((v) => {
-        if (v <= 1) {
-          setRunning(false)
-          return 0
-        }
-        return v - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer.current)
-  }, [running])
-
-  const mm = String(Math.floor(left / 60)).padStart(2, '0')
-  const ss = String(left % 60).padStart(2, '0')
-  const pct = 1 - left / DURATION
-
-  return (
-    <div className="h-full flex flex-col items-center justify-center gap-1">
-      <span className="text-xl font-semibold tabular-nums leading-none" style={{ color }}>
-        {mm}:{ss}
-      </span>
-      <div className="w-full h-0.5 rounded-full overflow-hidden" style={{ background: `${subColor}44` }}>
-        <div className="h-full transition-all duration-300" style={{ width: `${pct * 100}%`, background: color }} />
-      </div>
-      <div className="flex items-center gap-1">
-        <button
-          onClick={() => setRunning((v) => !v)}
-          disabled={left === 0}
-          className="p-0.5 opacity-70 hover:opacity-100 disabled:opacity-30"
-        >
-          {running ? <Pause className="w-3 h-3" style={{ color }} /> : <Play className="w-3 h-3" style={{ color }} />}
-        </button>
-        <button
-          onClick={() => {
-            setRunning(false)
-            setLeft(DURATION)
-          }}
-          className="p-0.5 opacity-50 hover:opacity-100"
-        >
-          <RotateCcw className="w-3 h-3" style={{ color }} />
-        </button>
-      </div>
-    </div>
-  )
-}
-
-/* ---------------------------------------------------------------- 计时器 */
-
-export function TimerWidget({ color, subColor }: Style) {
-  // 与番茄钟的区别：这个是往上数，用来记录「已经花了多久」
-  const [elapsed, setElapsed] = useState(0)
-  const [running, setRunning] = useState(false)
-
-  useEffect(() => {
-    if (!running) return
-    const t = window.setInterval(() => setElapsed((v) => v + 1), 1000)
-    return () => window.clearInterval(t)
-  }, [running])
-
-  const h = Math.floor(elapsed / 3600)
-  const m = Math.floor((elapsed % 3600) / 60)
-  const s = elapsed % 60
-
-  return (
-    <div className="h-full flex flex-col items-center justify-center gap-1">
-      <span className="text-xl font-semibold tabular-nums leading-none" style={{ color }}>
-        {h > 0 && `${String(h).padStart(2, '0')}:`}
-        {String(m).padStart(2, '0')}:{String(s).padStart(2, '0')}
-      </span>
-      <div className="flex items-center gap-1">
-        <button
-          onClick={() => setRunning((v) => !v)}
-          className="p-0.5 opacity-70 hover:opacity-100"
-        >
-          {running ? <Pause className="w-3 h-3" style={{ color }} /> : <Play className="w-3 h-3" style={{ color }} />}
-        </button>
-        <button
-          onClick={() => {
-            setRunning(false)
-            setElapsed(0)
-          }}
-          className="p-0.5 opacity-50 hover:opacity-100"
-        >
-          <RotateCcw className="w-3 h-3" style={{ color }} />
-        </button>
-      </div>
-      <span className="text-[9px]" style={{ color: subColor }}>
-        正计时
-      </span>
-    </div>
-  )
+export function OffWorkWidget({ color, subColor, data }: Style) {
+  const now = useWidgetNow(1000)
+  const configured = text(data, 'endTime')
+  const endTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(configured) ? configured : '18:00'
+  const [hours = 18, minutes = 0] = endTime.split(':').map(Number)
+  const target = new Date(now)
+  target.setHours(hours, minutes, 0, 0)
+  const days = Array.isArray(data?.workDays) ? data.workDays : WORK_DAYS
+  const working = days.includes(now.getDay())
+  const left = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 1000))
+  return <div className="flex h-full flex-col items-center justify-center gap-1" style={{ color }}>
+    <strong className="text-lg tabular-nums">{!working ? '今日休息' : left ? durationText(left, true) : '已下班'}</strong>
+    {working && <span className="text-xs" style={{ color: subColor }}>{endTime} 下班</span>}
+  </div>
 }
 
 /* ---------------------------------------------------------------- 便签 */
@@ -353,8 +166,9 @@ export function NoteWidget({
 }: Style & { data?: Record<string, unknown>; onData: (d: Record<string, unknown>) => void }) {
   return (
     <textarea
-      value={(data?.text as string) ?? ''}
-      onChange={(e) => onData({ text: e.target.value })}
+      aria-label="便签正文"
+      value={text(data, 'text')}
+      onChange={(e) => onData({ ...data, text: e.target.value })}
       onPointerDown={(e) => e.stopPropagation()}
       placeholder="随手记点什么…"
       /*
@@ -384,229 +198,104 @@ export function TodoWidget({
   data,
   onData,
 }: Style & { data?: Record<string, unknown>; onData: (d: Record<string, unknown>) => void }) {
-  const items = (data?.items as TodoItem[]) ?? []
+  const items = Array.isArray(data?.items) ? data.items as TodoItem[] : []
   const [draft, setDraft] = useState('')
-
-  const commit = (next: TodoItem[]) => onData({ items: next })
-
-  const add = () => {
-    const t = draft.trim()
-    if (!t) return
-    commit([...items, { id: crypto.randomUUID(), text: t, done: false }])
+  const [editing, setEditing] = useState<string>()
+  const commit = (next: TodoItem[]) => onData({ ...data, items: next })
+  const save = () => {
+    const value = draft.trim()
+    if (!value) return
+    commit(editing ? items.map((item) => item.id === editing ? { ...item, text: value } : item) : [...items, { id: crypto.randomUUID(), text: value, done: false }])
     setDraft('')
+    setEditing(undefined)
   }
-
-  const left = items.filter((i) => !i.done).length
-
-  return (
-    <div className="h-full flex flex-col gap-1">
-      <div className="flex items-center gap-1 shrink-0">
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              add()
-            }
-          }}
-          onPointerDown={(e) => e.stopPropagation()}
-          placeholder="加一项…"
-          className="widget-field flex-1 min-w-0 bg-transparent outline-none text-[10px] px-1 py-0.5 rounded"
-          style={{ color, border: `1px solid ${subColor}44`, ['--widget-sub' as string]: subColor }}
-        />
-        <button onClick={add} className="p-0.5 opacity-60 hover:opacity-100 shrink-0">
-          <Plus className="w-3 h-3" style={{ color }} />
-        </button>
-      </div>
-
-      <ul className="flex-1 min-h-0 overflow-auto flex flex-col gap-0.5">
-        {items.length === 0 && (
-          <li className="text-[9px] py-1" style={{ color: subColor }}>
-            还没有待办
-          </li>
-        )}
-        {items.map((it) => (
-          <li key={it.id} className="flex items-center gap-1 group/todo">
-            <button
-              onClick={() => commit(items.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x)))}
-              className="shrink-0 w-3 h-3 rounded-sm flex items-center justify-center"
-              style={{ border: `1px solid ${subColor}`, background: it.done ? color : 'transparent' }}
-            >
-              {it.done && <Check className="w-2 h-2" style={{ color: 'var(--background, #000)' }} />}
-            </button>
-            <span
-              className="text-[10px] flex-1 truncate"
-              style={{ color, opacity: it.done ? 0.4 : 1, textDecoration: it.done ? 'line-through' : 'none' }}
-            >
-              {it.text}
-            </span>
-            <button
-              onClick={() => commit(items.filter((x) => x.id !== it.id))}
-              className="shrink-0 opacity-0 group-hover/todo:opacity-50 hover:!opacity-100"
-            >
-              <Trash2 className="w-2.5 h-2.5" style={{ color }} />
-            </button>
-          </li>
-        ))}
-      </ul>
-
-      {items.length > 0 && (
-        <span className="text-[9px] shrink-0" style={{ color: subColor }}>
-          剩 {left} 项
-        </span>
-      )}
+  const visible = data?.hideDone === true ? items.filter((item) => !item.done) : items
+  return <div className="flex h-full flex-col gap-1" style={{ color }}>
+    <div className="flex shrink-0 gap-1">
+      <input aria-label={editing ? '修改待办' : '新待办'} value={draft} placeholder={editing ? '修改待办…' : '添加待办…'} onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } else if (e.key === 'Escape') { setEditing(undefined); setDraft('') } }}
+        className="widget-field min-w-0 flex-1 rounded bg-[var(--widget-fill)] px-2 text-xs" style={{ '--widget-sub': subColor } as React.CSSProperties} />
+      <button onClick={save} disabled={!draft.trim()} aria-label={editing ? '保存待办' : '添加待办'} className="grid size-8 place-items-center rounded bg-[var(--widget-fill)] disabled:opacity-50">{editing ? <Check className="size-4" /> : <Plus className="size-4" />}</button>
     </div>
-  )
+    {editing && <button onClick={() => { setEditing(undefined); setDraft('') }} className="self-start text-xs underline">取消修改</button>}
+    <ul className="min-h-0 flex-1 overflow-auto">
+      {!visible.length && <li className="text-xs" style={{ color: subColor }}>{items.length ? '待办已全部完成' : '还没有待办'}</li>}
+      {visible.map((item) => <li key={item.id} className="flex min-w-0 items-center gap-1">
+        <label className="flex min-w-0 flex-1 items-center gap-1 py-1 text-xs"><input type="checkbox" checked={item.done} onChange={() => commit(items.map((x) => x.id === item.id ? { ...x, done: !x.done } : x))} /><span className={`break-all ${item.done ? 'line-through' : ''}`}>{item.text}</span></label>
+        <button aria-label={`编辑待办：${item.text}`} onClick={() => { setEditing(item.id); setDraft(item.text) }} className="grid size-7 shrink-0 place-items-center rounded hover:bg-[var(--widget-fill)]"><Pencil className="size-3" /></button>
+        <button aria-label={`删除待办：${item.text}`} onClick={() => { if (editing === item.id) { setEditing(undefined); setDraft('') } commit(items.filter((x) => x.id !== item.id)) }} className="grid size-7 shrink-0 place-items-center rounded hover:bg-[var(--widget-fill)]"><Trash2 className="size-3" /></button>
+      </li>)}
+    </ul>
+    {items.length > 0 && <span className="text-[10px]" style={{ color: subColor }}>剩 {items.filter((item) => !item.done).length} / {items.length} 项</span>}
+  </div>
 }
 
 /* ---------------------------------------------------------------- 习惯打卡 */
 
-interface HabitState {
-  /** 最近打卡的日期，YYYY-MM-DD */
-  days: string[]
-}
-
-const todayKey = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-export function HabitWidget({
-  color,
-  subColor,
-  data,
-  onData,
-}: Style & { data?: Record<string, unknown>; onData: (d: Record<string, unknown>) => void }) {
-  const state = (data as unknown as HabitState) ?? { days: [] }
-  const days = state.days ?? []
-  const today = todayKey()
-  const checked = days.includes(today)
-
-  /** 连续天数：从今天往回数，遇到断档就停 */
-  const streak = useMemo(() => {
-    const set = new Set(days)
-    let n = 0
-    const d = new Date()
-    // 今天没打卡时从昨天开始算，这样白天看连续天数不会突然归零
-    if (!set.has(todayKey())) d.setDate(d.getDate() - 1)
-    for (;;) {
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      if (!set.has(key)) break
-      n++
-      d.setDate(d.getDate() - 1)
-    }
-    return n
-  }, [days])
-
-  const toggle = () => {
-    onData({ days: checked ? days.filter((x) => x !== today) : [...days, today] })
+export function HabitWidget({ color, subColor, data, onData }: Style & { onData: (d: WidgetData) => void }) {
+  const days = new Set(Array.isArray(data?.days) ? data.days : [])
+  const today = dateKey(useWidgetNow(5000))
+  const date = new Date(`${today}T12:00:00`)
+  const checked = days.has(today)
+  const cursor = new Date(date)
+  if (!checked) cursor.setDate(cursor.getDate() - 1)
+  let streak = 0
+  while (days.has(dateKey(cursor))) {
+    streak++
+    cursor.setDate(cursor.getDate() - 1)
   }
-
-  // 最近 7 天的小方块
-  const week = useMemo(() => {
-    const set = new Set(days)
-    return Array.from({ length: 7 }).map((_, i) => {
-      const d = new Date()
-      d.setDate(d.getDate() - (6 - i))
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      return { key, hit: set.has(key), label: '日一二三四五六'[d.getDay()] }
-    })
-  }, [days])
-
-  return (
-    <button onClick={toggle} className="w-full h-full flex flex-col items-center justify-center gap-1">
-      <span className="text-xl font-semibold tabular-nums leading-none" style={{ color }}>
-        {streak}
-        <span className="text-[10px] font-normal ml-0.5" style={{ color: subColor }}>
-          天
-        </span>
-      </span>
-      <div className="flex gap-0.5">
-        {week.map((w) => (
-          <span
-            key={w.key}
-            className="w-2.5 h-2.5 rounded-[2px]"
-            style={{
-              background: w.hit ? color : `${subColor}33`,
-              outline: w.key === today ? `1px solid ${color}` : 'none',
-              outlineOffset: 1,
-            }}
-          />
-        ))}
-      </div>
-      <span className="text-[9px]" style={{ color: subColor }}>
-        {checked ? '今天已打卡' : '点一下打卡'}
-      </span>
-    </button>
-  )
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(date)
+    day.setDate(day.getDate() - (6 - i))
+    return { key: dateKey(day), label: WEEK[day.getDay()] }
+  })
+  return <div className="flex min-h-full flex-col items-center justify-center gap-1" style={{ color }}>
+    <strong className="text-sm tabular-nums">连续 {streak} 天</strong>
+    <div className="flex flex-wrap justify-center gap-0.5" aria-label="最近七天">
+      {week.map((day) => <span key={day.key} aria-label={`${day.key} ${days.has(day.key) ? '已打卡' : '未打卡'}`} title={`${day.key} ${days.has(day.key) ? '已打卡' : '未打卡'}`} className="grid min-w-3 place-items-center rounded bg-[var(--widget-fill)] px-0.5 text-[9px]" style={{ color: day.key === today ? color : subColor }}>{days.has(day.key) ? <Check className="size-3" /> : day.label}</span>)}
+    </div>
+    <button aria-pressed={checked} onClick={() => { if (checked) days.delete(today); else days.add(today); onData({ ...data, days: [...days] }) }} className="min-h-8 rounded-lg bg-[var(--widget-fill)] px-2 text-xs">{checked ? '已打卡 · 撤销' : '今日打卡'}</button>
+  </div>
 }
 
 /* ---------------------------------------------------------------- 世界时钟 */
 
-const ZONES = [
-  { label: '北京', tz: 'Asia/Shanghai' },
-  { label: '纽约', tz: 'America/New_York' },
-  { label: '伦敦', tz: 'Europe/London' },
-]
-
-export function WorldClockWidget({ color, subColor }: Style) {
-  const [now, setNow] = useState(new Date())
-  useEffect(() => {
-    const t = window.setInterval(() => setNow(new Date()), 30000)
-    return () => window.clearInterval(t)
-  }, [])
-
-  const fmt = (tz: string) => {
-    try {
-      return new Intl.DateTimeFormat('zh-CN', {
-        timeZone: tz,
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }).format(now)
-    } catch {
-      return '--:--'
-    }
-  }
-
-  return (
-    <div className="h-full flex flex-col justify-center gap-1">
-      {ZONES.map((z) => (
-        <div key={z.tz} className="flex items-center justify-between">
-          <span className="text-[10px]" style={{ color: subColor }}>
-            {z.label}
-          </span>
-          <span className="text-[11px] font-medium tabular-nums" style={{ color }}>
-            {fmt(z.tz)}
-          </span>
-        </div>
-      ))}
-    </div>
-  )
+export function WorldClockWidget({ color, subColor, data }: Style) {
+  const now = useWidgetNow(5000)
+  const selected = Array.isArray(data?.zones) ? data.zones : CITIES.slice(0, 3).map((x) => x[1])
+  const zones = CITIES.filter(([, tz]) => selected.includes(tz))
+  return <div className="flex flex-col gap-0.5" style={{ color }}>
+    {!zones.length && <span className="text-xs" style={{ color: subColor }}>编辑组件以添加城市</span>}
+    {zones.map(([name, tz]) => {
+      const format = new Intl.DateTimeFormat('zh-CN', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: data?.format === '12' ? 'h12' : 'h23' })
+      return <div key={tz} className="flex items-center justify-between gap-1 text-xs"><span style={{ color: subColor }}>{name}</span><time className="tabular-nums">{format.format(now)}</time></div>
+    })}
+  </div>
 }
 
-/* ---------------------------------------------------------------- 格言 */
-
-export function QuoteWidget({ color, subColor }: Style) {
-  const q = useMemo(() => dailyQuote(), [])
-  const lunar = useMemo(() => {
-    try {
-      return lunarText(new Date())
-    } catch {
-      return ''
-    }
-  }, [])
-
-  return (
-    <div className="h-full flex flex-col justify-center gap-1">
-      <span className="text-[10px] leading-relaxed line-clamp-3" style={{ color }}>
-        {q.text}
-      </span>
-      <span className="text-[9px]" style={{ color: subColor }}>
-        — {q.from}
-        {lunar && <span className="ml-1 opacity-60">· {lunar}</span>}
-      </span>
+export function QuoteWidget({ color, subColor, data }: Style) {
+  const now = useWidgetNow(5000)
+  const custom = text(data, 'text').trim()
+  const lunar = data?.lunar === false ? '' : lunarDay(now)
+  const [pick, setPick] = useState({ day: '', offset: 0 })
+  const today = dateKey(now)
+  const offset = pick.day === today ? pick.offset : 0
+  const date = new Date(now)
+  date.setDate(date.getDate() + offset)
+  const quote = custom ? { text: custom, from: text(data, 'author') } : dailyQuote(date)
+  return <div className="flex min-h-full flex-col justify-center gap-1" style={{ color }}>
+    <blockquote className="break-words text-xs">{quote.text}</blockquote>
+    <div className="flex items-center gap-1 text-[10px]" style={{ color: subColor }}>
+      <span className="flex-1">{[quote.from, lunar].filter(Boolean).join(' · ')}</span>
+      {!custom && <button aria-label="换一句格言" title="换一句格言" onClick={() => setPick({ day: today, offset: offset + 1 })} className="grid size-7 shrink-0 place-items-center rounded bg-[var(--widget-fill)]"><RotateCcw className="size-3" /></button>}
     </div>
-  )
+  </div>
+}
+
+export function TextWidget({ color, subColor, data }: Style) {
+  const content = text(data, 'text')
+  const align = data?.align === 'left' ? 'left' : data?.align === 'right' ? 'right' : 'center'
+  return <div className="flex min-h-full items-center" style={{ color: content ? color : subColor }}>
+    <p className={`w-full whitespace-pre-wrap break-words ${data?.size === 'large' ? 'text-lg font-semibold' : 'text-sm'}`} style={{ textAlign: align }}>{content || '编辑组件以填写文字'}</p>
+  </div>
 }

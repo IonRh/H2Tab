@@ -1,7 +1,7 @@
 {
   "name": "H2Tab",
   "private": true,
-  "version": "0.1.4",
+  "version": "0.1.5",
   "type": "module",
   "description": "WebDAV 同步的新标签页书签管理器（Chrome MV3 扩展）",
   "scripts": {

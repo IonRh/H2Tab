@@ -43,16 +43,15 @@ export function SearchBox({
   const inputRef = useRef<HTMLInputElement>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [focused, setFocused] = useState(false)
-  // 新标签页打开时下面的 tryFocus 会自动抢焦点，那是「准备就绪」不是「用户在用搜索」。
-  // 自动聚焦期间置位，onFocus 据此区分，避免页面一打开背景就一直是糊的。
-  const autoFocusingRef = useRef(false)
-  // 用户是否主动碰过搜索框（点击 / 输入 / 按 / 聚焦）
-  const [userEngaged, setUserEngaged] = useState(false)
 
-  // 主动使用搜索（聚焦后点过/打过字，或展开引擎菜单）时通知外层虚化背景。
+  // 主动使用搜索（聚焦或展开引擎菜单）时通知外层虚化背景。
   // 搜索是一个「进入专注」的动作，背景糊掉能让输入框自己跳出来，
   // 也顺手把图标区的杂讯屏蔽掉。
-  const active = pickerOpen || (focused && (userEngaged || value.trim().length > 0))
+  //
+  // 不做自动聚焦：新标签页一打开就抢走焦点，用户还没决定要干什么，
+  // 光标已经在了；而且要在浏览器夺回焦点后反复补焦，副作用比收益大。
+  // 想直接打字的人按 `/` 就行，胶囊右侧一直挂着这个提示。
+  const active = pickerOpen || focused
   const showHistory = active && !pickerOpen && !value.trim() && history.length > 0
   useEffect(() => {
     if (!active) return
@@ -69,64 +68,6 @@ export function SearchBox({
   // 卸载时复位，否则关掉页面时遮罩会留在别处
   useEffect(() => () => onActiveChange?.(false), [onActiveChange])
 
-  /**
-   * 抢焦点。
-   *
-   * Chrome 通过 chrome_url_overrides 打开的新标签页，焦点可能被浏览器
-   * 在脚本执行后再夺走（地址栏、页面自己的初始化）。只 focus 一次经常失效，
-   * 所以在一个短时间窗内多次重试。
-   *
-   * 不采用「tabs.create 新建标签页替换」那种做法：它会让地址栏闪一下、
-   * 多一次导航，副作用比收益大。这里只在用户还没动键盘/鼠标时补聚焦，
-   * 一旦用户开始输入就立刻停止，不会打断操作。
-   */
-  useEffect(() => {
-    let attempts = 0
-    let cancelled = false
-    let timer: number | undefined
-
-    const tryFocus = () => {
-      if (cancelled || attempts >= 8) return
-      attempts++
-
-      const el = inputRef.current
-      // 用户已经在别的元素上操作了，就不抢
-      const active = document.activeElement
-      const userMovedOn =
-        active &&
-        active !== document.body &&
-        active !== el &&
-        (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
-
-      if (el && !userMovedOn && document.activeElement !== el) {
-        autoFocusingRef.current = true
-        el.focus({ preventScroll: true })
-        autoFocusingRef.current = false
-      }
-
-      // 前几次密集重试，之后放缓
-      const delay = attempts < 4 ? 60 : 300
-      timer = window.setTimeout(tryFocus, delay)
-    }
-
-    tryFocus()
-
-    // 用户一动键盘或鼠标就停止补聚焦
-    const stop = () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-    window.addEventListener('keydown', stop, { once: true })
-    window.addEventListener('mousedown', stop, { once: true })
-
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-      window.removeEventListener('keydown', stop)
-      window.removeEventListener('mousedown', stop)
-    }
-  }, [])
-
   // 按 / 快速聚焦
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -135,7 +76,6 @@ export function SearchBox({
       if (e.key === '/' && target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], dialog[open]')) return
       if (e.key === '/' && document.activeElement !== inputRef.current) {
         e.preventDefault()
-        setUserEngaged(true)
         inputRef.current?.focus()
         setPickerOpen(false)
       }
@@ -164,10 +104,7 @@ export function SearchBox({
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node
       if (!engineBoxRef.current?.contains(target)) setPickerOpen(false)
-      if (!boxRef.current?.contains(target)) {
-        setFocused(false)
-        setUserEngaged(false)
-      }
+      if (!boxRef.current?.contains(target)) setFocused(false)
     }
     // capture：赶在 input 的失焦逻辑前处理，行为更可预测
     document.addEventListener('pointerdown', onDown, true)
@@ -262,11 +199,7 @@ export function SearchBox({
           ref={inputRef}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          onFocus={() => {
-            if (!autoFocusingRef.current) setUserEngaged(true)
-            setFocused(true)
-          }}
-          onPointerDown={() => setUserEngaged(true)}
+          onFocus={() => setFocused(true)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
           }}

@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Clock,
   TrendingUp,
@@ -6,9 +5,6 @@ import {
   RefreshCw,
   CalendarDays,
   Timer,
-  Play,
-  Pause,
-  RotateCcw,
   Calendar,
   Briefcase,
   StickyNote,
@@ -16,12 +12,18 @@ import {
   Flame,
   Globe,
   Quote,
+  BookOpen,
+  Type,
+  TriangleAlert,
   BookmarkPlus,
 } from 'lucide-react'
 import type { WidgetState, WidgetType, Bookmark } from '../../lib/types'
 import { useWidgetData } from '../../lib/widgets/useWidgetData'
 import { useFavicon } from '../../lib/hooks/useFavicon'
 import * as Local from './localWidgets'
+import { TimerWidget } from './TimerWidgets'
+import { RecordWidget } from './RecordWidget'
+import { text } from '../../lib/widgets/preferences'
 import { BookmarkManagerTile } from './BookmarkManagerTile'
 
 /**
@@ -44,6 +46,14 @@ interface Props {
   bookmarks: Bookmark[]
   onOpen: (url: string) => void
   onWallpaper: boolean
+  /**
+   * 不渲染卡片内的标题栏，内容直接铺满。
+   *
+   * 给 1×1 这类矮卡片用：72px 高扣掉 34px 标题栏只剩 38px，
+   * 倒数日的天数、计时器的按钮都会挤出去。名称本来就由卡片下方那行承载，
+   * 标题栏在这类尺寸下只是重复。
+   */
+  compact?: boolean
   /** 由外壳算好的配色，缺省时按 onWallpaper 推断 */
   colors?: WidgetColors
   onSync?: () => void
@@ -79,6 +89,8 @@ const TITLES: Record<WidgetType, string> = {
   habit: '习惯打卡',
   worldclock: '世界时钟',
   quote: '每日格言',
+  record: '记录',
+  text: '文字',
 }
 
 const ICONS: Record<WidgetType, React.ComponentType<{ className?: string }>> = {
@@ -98,11 +110,28 @@ const ICONS: Record<WidgetType, React.ComponentType<{ className?: string }>> = {
   habit: Flame,
   worldclock: Globe,
   quote: Quote,
+  record: BookOpen,
+  text: Type,
 }
 
 /** 各类型对应的图标 */
 export const WIDGET_TITLES = TITLES
 export const WIDGET_ICONS = ICONS
+
+/**
+ * 用户给组件起过名字就用它，否则显示类型名。
+ *
+ * 为什么不只改卡片内的标题栏：磁贴名称在卡片下面，是唯一「任何尺寸都看得见」
+ * 的一行字。倒数日缩到 1×1 时，卡片里只剩天数，事件名必须靠这行承载，
+ * 否则得先把卡片拖成 2×2 才认得出是哪个日子。
+ */
+export function widgetTitle(widget: WidgetState): string {
+  return (
+    text(widget.data, 'title').trim() ||
+    WIDGET_TITLES[widget.type] ||
+    '小组件'
+  )
+}
 
 /**
  * 小组件卡片外壳。
@@ -122,10 +151,11 @@ export function WidgetCard({
   onOpenManager,
   captureTotal,
   capturePending,
+  compact,
   onCollapse,
 }: Props & { onCollapse?: () => void }) {
   const Icon = ICONS[widget.type]
-  const title = TITLES[widget.type]
+  const title = widgetTitle(widget)
 
   // 外壳给了配色就用它，没给才退回按 onWallpaper 推断（旧调用点兼容）
   const titleColor = colors?.text ?? (onWallpaper ? 'rgba(255,255,255,0.92)' : 'var(--foreground)')
@@ -160,6 +190,44 @@ export function WidgetCard({
           onOpenManager={onOpenManager}
           captureTotal={captureTotal}
           capturePending={capturePending}
+        />
+      </div>
+    )
+  }
+
+  if (compact) {
+    return (
+      <div className="h-full flex flex-col overflow-hidden px-2 py-1" style={palette}>
+        <WidgetBody
+          widget={widget}
+          bookmarks={bookmarks}
+          onOpen={onOpen}
+          onWallpaper={onWallpaper}
+          colors={colors}
+          onSync={onSync}
+          syncing={syncing}
+          onDataChange={onDataChange}
+          onAdd={onAdd}
+          onManualAdd={onManualAdd}
+          onOpenManager={onOpenManager}
+          captureTotal={captureTotal}
+          capturePending={capturePending}
+        />
+      </div>
+    )
+  }
+
+  if (widget.type === 'sync' || widget.type === 'stats') {
+    return (
+      <div className="h-full overflow-auto" style={palette}>
+        <WidgetBody
+          widget={widget}
+          bookmarks={bookmarks}
+          onOpen={onOpen}
+          onWallpaper={onWallpaper}
+          colors={colors}
+          onSync={onSync}
+          syncing={syncing}
         />
       </div>
     )
@@ -295,63 +363,80 @@ function WidgetBody({
     case 'stats': {
       const s = data.stats
       return (
-        <div className="grid grid-cols-2 gap-x-2 gap-y-2.5">
-          <Stat label="书签" value={s.total} color={textColor} sub={subColor} />
-          <Stat label="标签" value={s.tags} color={textColor} sub={subColor} />
-          <Stat label="本周新增" value={s.addedThisWeek} color={textColor} sub={subColor} />
-          <Stat label="未分类" value={s.untagged} color={textColor} sub={subColor} />
+        <div className="stats-card-wrap min-h-full">
+          <dl
+            className="stats-card grid h-full grid-cols-2 content-center gap-x-2 gap-y-0.5 px-2 py-1"
+            aria-label="书签概览"
+          >
+            <Stat label="书签" value={s.total} color={textColor} sub={subColor} />
+            <Stat label="标签" value={s.tags} color={textColor} sub={subColor} />
+            <Stat label="本周新增" value={s.addedThisWeek} color={textColor} sub={subColor} />
+            <Stat label="未分类" value={s.untagged} color={textColor} sub={subColor} />
+          </dl>
         </div>
       )
     }
 
     case 'sync': {
       const s = data.sync
-      if (!s.enabled)
-        return <Empty text="同步未启用" color={subColor} />
+      if (!s.enabled) {
+        return (
+          <div className="flex min-h-full items-center px-2 py-1 text-xs" style={{ color: subColor }}>
+            同步未启用
+          </div>
+        )
+      }
+      // 状态一律带文字，不靠颜色单独传达：红绿在小卡片上分不清
+      const state =
+        s.status === 'error'
+          ? { text: '失败', color: '#f87171', icon: true }
+          : s.status === 'ok'
+            ? { text: '正常', color: '#4ade80', icon: false }
+            : { text: '未同步', color: subColor, icon: false }
+      const lastTitle = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString('zh-CN') : '还没有同步过'
       return (
-        <div className="flex flex-col gap-1.5 text-[11px]">
-          <div className="flex items-center justify-between">
-            <span style={{ color: subColor }}>上次同步</span>
-            <span style={{ color: textColor }}>{s.lastSyncText || '从未'}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span style={{ color: subColor }}>状态</span>
-            <span
-              style={{
-                color:
-                  s.status === 'error'
-                    ? '#f87171'
-                    : s.status === 'ok'
-                      ? '#4ade80'
-                      : textColor,
-              }}
-            >
-              {s.status === 'error' ? '失败' : s.status === 'ok' ? '正常' : '未知'}
-            </span>
-          </div>
-          {s.error && (
-            <div
-              className="text-[10px] truncate"
-              style={{ color: '#f87171' }}
-              title={s.error}
-            >
-              {s.error}
+        <div className="sync-card-wrap min-h-full">
+        <div className="sync-card flex h-full flex-col justify-center gap-1 px-2 py-1">
+          <dl className="grid min-w-0 gap-y-0.5 text-[11px]" aria-label="同步状态">
+            <div className="sync-row flex min-w-0 items-baseline justify-between gap-2">
+              <dt className="shrink-0" style={{ color: subColor }}>
+                上次同步
+              </dt>
+              <dd className="truncate tabular-nums" style={{ color: textColor }} title={lastTitle}>
+                {s.lastSyncText || '从未'}
+              </dd>
             </div>
-          )}
+            <div className="sync-row flex min-w-0 items-baseline justify-between gap-2">
+              <dt className="shrink-0" style={{ color: subColor }}>
+                状态
+              </dt>
+              <dd
+                className="flex min-w-0 items-center gap-1 truncate"
+                style={{ color: state.color }}
+                title={s.error || state.text}
+              >
+                {state.icon && <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />}
+                <span className="truncate">{syncing ? '同步中…' : state.text}</span>
+              </dd>
+            </div>
+          </dl>
           {onSync && (
             <button
+              type="button"
               onClick={onSync}
               disabled={syncing}
-              className="mt-1 flex items-center justify-center gap-1 py-1 rounded transition-opacity hover:opacity-80 disabled:opacity-50"
+              aria-busy={syncing}
+              className="sync-action mt-0.5 flex shrink-0 items-center justify-center gap-1 py-1 rounded text-[11px] transition-opacity hover:opacity-80 disabled:opacity-50"
               style={{
                 background: 'var(--widget-fill, var(--secondary))',
                 color: textColor,
               }}
             >
-              <RefreshCw className={`w-3 h-3 ${syncing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3 h-3 ${syncing ? 'motion-safe:animate-spin' : ''}`} />
               {syncing ? '同步中…' : '立即同步'}
             </button>
           )}
+        </div>
         </div>
       )
     }
@@ -370,74 +455,26 @@ function WidgetBody({
         />
       )
 
-    case 'countdown':
-      return (
-        <CountdownBody
-          widget={widget}
-          color={textColor}
-          subColor={subColor}
-          onDataChange={onDataChange}
-        />
-      )
-
-    case 'pomodoro':
-      return <PomodoroBody color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    /* ---- 以下为纯本地工具，见 localWidgets.tsx ---- */
-    case 'clock':
-      return <Local.ClockWidget color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    case 'calendar':
-      return <Local.CalendarWidget color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    case 'offwork':
-      return <Local.OffWorkWidget color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    case 'timer':
-      return <Local.TimerWidget color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    case 'worldclock':
-      return <Local.WorldClockWidget color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    case 'quote':
-      return <Local.QuoteWidget color={textColor} subColor={subColor} onWallpaper={onWallpaper} />
-
-    case 'note':
-      return (
-        <Local.NoteWidget
-          color={textColor}
-          subColor={subColor}
-          onWallpaper={onWallpaper}
-          data={widget.data}
-          onData={(d) => onDataChange?.(d)}
-        />
-      )
-
-
-    case 'todo':
-      return (
-        <Local.TodoWidget
-          color={textColor}
-          subColor={subColor}
-          onWallpaper={onWallpaper}
-          data={widget.data}
-          onData={(d) => onDataChange?.(d)}
-        />
-      )
-
-    case 'habit':
-      return (
-        <Local.HabitWidget
-          color={textColor}
-          subColor={subColor}
-          onWallpaper={onWallpaper}
-          data={widget.data}
-          onData={(d) => onDataChange?.(d)}
-        />
-      )
-
-    default:
-      return null
+    default: {
+      const style = { color: textColor, subColor, onWallpaper, data: widget.data }
+      const onData = (next: Record<string, unknown>) => onDataChange?.(next)
+      switch (widget.type) {
+        case 'clock': return <Local.ClockWidget {...style} />
+        case 'calendar': return <Local.CalendarWidget {...style} />
+        case 'countdown': return <Local.CountdownWidget {...style} />
+        case 'offwork': return <Local.OffWorkWidget {...style} />
+        case 'pomodoro': return <TimerWidget {...style} onData={onData} pomodoro />
+        case 'timer': return <TimerWidget {...style} onData={onData} />
+        case 'worldclock': return <Local.WorldClockWidget {...style} />
+        case 'quote': return <Local.QuoteWidget {...style} />
+        case 'text': return <Local.TextWidget {...style} />
+        case 'note': return <Local.NoteWidget {...style} onData={onData} />
+        case 'record': return <RecordWidget {...style} onData={onData} />
+        case 'todo': return <Local.TodoWidget {...style} onData={onData} />
+        case 'habit': return <Local.HabitWidget {...style} onData={onData} />
+        default: return null
+      }
+    }
   }
 }
 
@@ -454,16 +491,10 @@ function Stat({
   color: string
   sub: string
 }) {
-  return (
-    <div className="flex flex-col">
-      <span className="text-lg font-semibold leading-tight tabular-nums" style={{ color }}>
-        {value}
-      </span>
-      <span className="text-[10px]" style={{ color: sub }}>
-        {label}
-      </span>
-    </div>
-  )
+  return <div className="flex min-w-0 items-baseline justify-between gap-1">
+    <dt className="truncate text-[10px]" style={{ color: sub }} title={label}>{label}</dt>
+    <dd className="truncate text-xs font-semibold tabular-nums" style={{ color }} title={String(value)}>{value}</dd>
+  </div>
 }
 
 function Empty({ text, color }: { text: string; color: string }) {
@@ -496,164 +527,5 @@ function MiniIcon({ url, stored, title }: { url: string; stored?: string; title:
       onLoad={icon.onLoad}
       onError={icon.onError}
     />
-  )
-}
-
-/** 倒数日：目标日期 + 剩余天数 */
-function CountdownBody({
-  widget,
-  color,
-  subColor,
-  onDataChange,
-}: {
-  widget: WidgetState
-  color: string
-  subColor: string
-  onDataChange?: (data: Record<string, unknown>) => void
-}) {
-  const [title, setTitle] = useState((widget.data?.title as string) ?? '')
-  const [date, setDate] = useState((widget.data?.date as string) ?? '')
-  const [editing, setEditing] = useState(!widget.data?.date)
-
-  const days = useMemo(() => {
-    if (!date) return null
-    const target = new Date(date + 'T00:00:00')
-    if (Number.isNaN(target.getTime())) return null
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    return Math.round((target.getTime() - today.getTime()) / 86400000)
-  }, [date])
-
-  const save = () => {
-    setEditing(false)
-    onDataChange?.({ title, date })
-  }
-
-  if (editing) {
-    return (
-      <div className="flex flex-col gap-1.5">
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="比如：项目上线"
-          className="widget-field w-full px-1.5 py-1 rounded text-[11px] bg-transparent outline-none"
-          style={{ color, border: `1px solid ${subColor}55`, ['--widget-sub' as string]: subColor }}
-        />
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="w-full px-1.5 py-1 rounded text-[11px] bg-transparent outline-none"
-          style={{ color, border: `1px solid ${subColor}55`, colorScheme: 'dark' }}
-        />
-        <button
-          onClick={save}
-          disabled={!date}
-          className="py-1 rounded text-[11px] disabled:opacity-40"
-          style={{ background: 'rgba(128,128,128,0.2)', color }}
-        >
-          保存
-        </button>
-      </div>
-    )
-  }
-
-  if (days === null) {
-    return <Empty text="点这里设置日期" color={subColor} />
-  }
-
-  const label =
-    days === 0 ? '就是今天' : days > 0 ? `还有 ${days} 天` : `已过 ${-days} 天`
-
-  return (
-    <button
-      onClick={() => setEditing(true)}
-      className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-center"
-      title="点击修改"
-    >
-      <span className="text-[10px] truncate max-w-full" style={{ color: subColor }}>
-        {title || '倒数日'}
-      </span>
-      <span className="text-2xl font-semibold tabular-nums leading-none" style={{ color }}>
-        {days === 0 ? '🎉' : Math.abs(days)}
-      </span>
-      <span className="text-[10px]" style={{ color: subColor }}>
-        {label}
-      </span>
-    </button>
-  )
-}
-
-/** 番茄钟：25 分钟专注，可暂停重置 */
-function PomodoroBody({
-  color,
-  subColor,
-  onWallpaper,
-}: {
-  color: string
-  subColor: string
-  onWallpaper: boolean
-}) {
-  const DURATION = 25 * 60
-  const [left, setLeft] = useState(DURATION)
-  const [running, setRunning] = useState(false)
-  const timer = useRef<number>()
-
-  useEffect(() => {
-    if (!running) return
-    timer.current = window.setInterval(() => {
-      setLeft((v) => {
-        if (v <= 1) {
-          setRunning(false)
-          return 0
-        }
-        return v - 1
-      })
-    }, 1000)
-    return () => window.clearInterval(timer.current)
-  }, [running])
-
-  const mm = String(Math.floor(left / 60)).padStart(2, '0')
-  const ss = String(left % 60).padStart(2, '0')
-  const pct = 1 - left / DURATION
-
-  return (
-    <div className="h-full flex flex-col items-center justify-center gap-1.5">
-      <span className="text-2xl font-semibold tabular-nums leading-none" style={{ color }}>
-        {mm}:{ss}
-      </span>
-      {/* 进度条比圆圈更省空间，小组件里够用 */}
-      <div
-        className="w-full h-1 rounded-full overflow-hidden"
-        style={{ background: 'var(--widget-fill, var(--muted))' }}
-      >
-        <div
-          className="h-full rounded-full transition-all duration-300"
-          style={{ width: `${pct * 100}%`, background: onWallpaper ? '#fff' : 'var(--primary)' }}
-        />
-      </div>
-      <div className="flex items-center gap-1.5">
-        <button
-          onClick={() => setRunning((v) => !v)}
-          disabled={left === 0}
-          className="p-1 rounded-full transition-opacity hover:opacity-75 disabled:opacity-30"
-          style={{ color }}
-          title={running ? '暂停' : '开始'}
-        >
-          {running ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-        </button>
-        <button
-          onClick={() => {
-            setRunning(false)
-            setLeft(DURATION)
-          }}
-          className="p-1 rounded-full transition-opacity hover:opacity-75"
-          style={{ color: subColor }}
-          title="重置"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </div>
   )
 }

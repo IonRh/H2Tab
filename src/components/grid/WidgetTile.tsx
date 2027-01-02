@@ -1,9 +1,17 @@
-import { X } from 'lucide-react'
 import type { Bookmark, WidgetState } from '../../lib/types'
-import { WidgetCard, WIDGET_TITLES } from '../widgets/WidgetCard'
+import { WidgetCard, widgetTitle } from '../widgets/WidgetCard'
 import { TileLabel } from './TileLabel'
 import { resolveTone } from '../../lib/widgetTone'
 import { useThemeDark } from '../../lib/hooks/useTheme'
+
+/**
+ * 省掉卡片内标题栏的组件。
+ *
+ * 只有倒数日：它的事件名已经在卡片下方那行磁贴名里，矮卡片里再挂一条标题栏
+ * 只会把天数挤出去。其它组件（番茄钟、计时器）按钮多，还是得靠 2×2 之类的
+ * 足够高度来排，不能在这层一刀切去掉标题栏。
+ */
+const COMPACT_TYPES = new Set<WidgetState['type']>(['countdown'])
 
 interface Props {
   /** 组件实例。类型、色调、数据都在里面 */
@@ -18,7 +26,6 @@ interface Props {
   onWallpaper?: boolean
   onSync: () => void
   syncing: boolean
-  onRemove: () => void
   onDataChange: (data: Record<string, unknown>) => void
   /** 「新书签」组件用：把浏览器书签收进 H2Tab */
   onAdd?: (b: Bookmark) => Promise<void>
@@ -40,7 +47,6 @@ export function WidgetTile({
   onOpen,
   onSync,
   syncing,
-  onRemove,
   onDataChange,
   onAdd,
   onManualAdd,
@@ -51,6 +57,14 @@ export function WidgetTile({
   // 直接读当前生效的主题，设置里切换后卡片会自动跟着变
   const themeDark = useThemeDark()
   const tone = resolveTone(widget.tone, themeDark)
+  const title = widgetTitle(widget)
+
+  /*
+    矮卡片不放标题栏。
+    1×1 只有 72px 高，标题栏吃掉 34px 就装不下内容了；名字也已经在卡片下方。
+    用容器查询按格子自身高度判断，2×2 及以上仍然保留标题栏。
+  */
+  const compact = COMPACT_TYPES.has(widget.type)
 
   return (
     <div className="relative w-full h-full group/w">
@@ -58,6 +72,7 @@ export function WidgetTile({
         className={`tile-widget-surface w-full overflow-hidden transition-colors duration-200 ${
           widget.type === 'capture' ? '' : `${tone.surface} tile-surface-hover`
         }`}
+        data-widget-type={widget.type}
       >
         <WidgetCard
           widget={widget}
@@ -75,6 +90,7 @@ export function WidgetTile({
               必须靠它才能拿到深色文字
           */
           onWallpaper={tone.onWallpaper}
+          compact={compact}
           colors={{ text: tone.text, sub: tone.sub, divider: tone.divider, fill: tone.fill }}
           onSync={onSync}
           syncing={syncing}
@@ -88,22 +104,7 @@ export function WidgetTile({
       </div>
 
       {/* 名称底色跟着卡片走：深色卡片下方压白字会读不清 */}
-      <TileLabel title={WIDGET_TITLES[widget.type] ?? '小组件'} onWallpaper={tone.onWallpaper} />
-
-      <button
-        onClick={(e) => {
-          e.stopPropagation()
-          onRemove()
-        }}
-        onPointerDown={(e) => e.stopPropagation()}
-        className="absolute right-1 top-1 p-0.5 rounded-full opacity-0 group-hover/w:opacity-100 focus-visible:opacity-100
-                   transition-opacity z-20"
-        style={{ background: 'rgba(0,0,0,0.45)' }}
-        title="移除组件"
-        aria-label="移除组件"
-      >
-        <X className="w-2.5 h-2.5 text-white" />
-      </button>
+      <TileLabel title={title} onWallpaper={tone.onWallpaper} />
     </div>
   )
 }

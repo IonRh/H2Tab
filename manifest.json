@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "H2Tab — 新标签页书签",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "WebDAV 双向同步的新标签页书签管理器，AI 自动打标签",
   "icons": {
     "16": "icons/icon-16.png",

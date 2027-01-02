@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { X, Plus, Trash2, Check, Pencil } from 'lucide-react'
+import { X, Plus, Trash2, Check } from 'lucide-react'
 import type { Bookmark, TabGroup } from '../lib/types'
 import { AppIcon } from './AppIcon'
 import { useFavicon } from '../lib/hooks/useFavicon'
@@ -14,10 +14,9 @@ interface Props {
   onRename: (title: string) => void
   onDelete: () => void
   onOpen: (b: Bookmark) => void
-  onRemove: (b: Bookmark) => void
   onAdd: (b: Bookmark) => void
-  /** 打开书签编辑框（改图标、标题、标签），由外层接管弹窗 */
-  onEdit?: (b: Bookmark) => void
+  /** 在文件夹内容上打开统一的右键菜单 */
+  onContextMenu?: (e: React.MouseEvent, b: Bookmark) => void
 }
 
 /**
@@ -34,9 +33,8 @@ export function FolderDialog({
   onRename,
   onDelete,
   onOpen,
-  onRemove,
   onAdd,
-  onEdit,
+  onContextMenu,
 }: Props) {
   const [title, setTitle] = useState(group.title)
   const [editingTitle, setEditingTitle] = useState(false)
@@ -187,58 +185,11 @@ export function FolderDialog({
                 <li
                   key={b.id}
                   className="group/member relative min-w-0"
-                  // 右键直接进编辑：网格里图标小，右键比去找那个铅笔按钮快
-                  onContextMenu={
-                    onEdit
-                      ? (e) => {
-                          e.preventDefault()
-                          onEdit(b)
-                        }
-                      : undefined
-                  }
+                  onContextMenu={onContextMenu ? (e) => onContextMenu(e, b) : undefined}
                 >
                   {/* 弹层是实底，图标名称跟主题走；传 false 别让它用壁纸款的白色文字 */}
                   <AppIcon bookmark={b} onWallpaper={false} onOpen={onOpen} />
 
-                  {/*
-                    悬停时右上角出现「编辑」「移出」两个小按钮。
-                    两层都是 absolute，用 flex 竖排靠右；
-                    鼠标设备上默认透明，触摸设备常显——否则手机上根本没有悬停态，
-                    这两个操作会永远摸不到。
-                  */}
-                  <div
-                    className="absolute right-0 top-0 flex flex-col gap-1 opacity-0 transition-opacity duration-150
-                               group-hover/member:opacity-100 group-focus-within/member:opacity-100
-                               [@media(hover:none)]:opacity-100"
-                  >
-                    {onEdit && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onEdit(b)
-                        }}
-                        className="grid size-6 place-items-center rounded-full bg-card text-foreground shadow-sm
-                                   transition-transform duration-150 hover:scale-110 active:scale-95
-                                   focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-label={`编辑：${b.title}`}
-                        title="编辑书签（可换图标）"
-                      >
-                        <Pencil aria-hidden="true" className="size-3" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onRemove(b)}
-                      className="grid size-6 place-items-center rounded-full bg-card text-foreground shadow-sm
-                                 transition-transform duration-150 hover:scale-110 active:scale-95
-                                 focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-label={`移出文件夹：${b.title}`}
-                      title="移出文件夹"
-                    >
-                      <X aria-hidden="true" className="size-3" />
-                    </button>
-                  </div>
                 </li>
               ))}
             </ul>

@@ -15,11 +15,11 @@ const GROUPS: Array<{ label: string; types: WidgetType[] }> = [
   },
   {
     label: '记录',
-    types: ['note', 'todo', 'habit'],
+    types: ['record', 'note', 'todo', 'habit'],
   },
   {
     label: '文字',
-    types: ['quote'],
+    types: ['text', 'quote'],
   },
 ]
 
