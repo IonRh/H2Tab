@@ -14,7 +14,7 @@ import WebSocket from 'ws'
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const [, , url, selector, waitArg, scriptPath, seedPath] = process.argv
 const waitMs = Number(waitArg ?? 1500)
-const profile = mkdtempSync(join(tmpdir(), 'tabmark-measure-'))
+const profile = mkdtempSync(join(tmpdir(), 'H2Tab-measure-'))
 const port = 9600 + Math.floor(Math.random() * 200)
 
 const chrome = spawn(CHROME, [

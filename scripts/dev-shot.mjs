@@ -29,7 +29,7 @@ const waitMs = Number(waitArg ?? 2500)
 
 // profileDir 传同一个目录可以在多次运行之间保留 IndexedDB / localStorage，
 // 用于「先灌数据、再探针、再截图」这种分步验证
-const profile = profileArg || mkdtempSync(join(tmpdir(), 'tabmark-shot-'))
+const profile = profileArg || mkdtempSync(join(tmpdir(), 'H2Tab-shot-'))
 const port = 9333 + Math.floor(Math.random() * 200)
 
 const chrome = spawn(

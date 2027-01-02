@@ -21,10 +21,10 @@ import { suggestTags, ruleBasedTags, type PageContext } from '../lib/ai/tagger'
 import { db, appendBookmark } from '../lib/db/db'
 import type { Bookmark, SyncConfig } from '../lib/types'
 
-const ALARM_SYNC = 'tabmark-sync'
-const ALARM_LOCAL_CHANGE = 'tabmark-sync-local-change'
+const ALARM_SYNC = 'H2Tab-sync'
+const ALARM_LOCAL_CHANGE = 'H2Tab-sync-local-change'
 const LOCAL_SYNC_DELAY_MS = 2000
-const MENU_SAVE = 'tabmark-save-page'
+const MENU_SAVE = 'H2Tab-save-page'
 
 // ---------------------------------------------------------------- 消息协议
 
@@ -198,6 +198,7 @@ async function runAiTags(page: PageContext) {
 // ---------------------------------------------------------------- 右键菜单
 
 chrome.runtime.onInstalled.addListener(async () => {
+  await chrome.contextMenus.removeAll()
   chrome.contextMenus.create({
     id: MENU_SAVE,
     title: '保存到 H2Tab',
@@ -206,7 +207,12 @@ chrome.runtime.onInstalled.addListener(async () => {
 
   // 恢复用户的自动同步设置
   const config: SyncConfig = await getSyncConfig()
+  const [, pendingChange] = await Promise.all([
+    chrome.alarms.clear('tabmark-sync'),
+    chrome.alarms.clear('tabmark-sync-local-change'),
+  ])
   await scheduleAutoSync(config.autoSyncMinutes)
+  if (pendingChange) await scheduleLocalSync()
 })
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {

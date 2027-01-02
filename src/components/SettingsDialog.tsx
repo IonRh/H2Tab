@@ -64,11 +64,11 @@ export function SettingsDialog({ initialTab, onClose, onImported }: Props) {
       className="settings-dialog"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="tabmark-settings-title"
+      aria-labelledby="H2Tab-settings-title"
     >
       <div className="settings-panel">
         <header className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b shrink-0">
-          <h2 id="tabmark-settings-title" className="text-base font-semibold">
+          <h2 id="H2Tab-settings-title" className="text-base font-semibold">
             H2Tab 设置
           </h2>
           <button

@@ -1,7 +1,7 @@
 /**
  * 最小 WebDAV 服务器，只用于本地验证同步流程（不参与打包）。
  *
- * 支持的动词刚好够 tabmark 的同步用：
+ * 支持的动词刚好够 H2Tab 的同步用：
  *   PROPFIND  查文件是否存在（statFile）
  *   GET       下载
  *   PUT       上传（自动建父目录）
@@ -22,7 +22,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const port = Number(process.argv[2] ?? 8532)
-const root = process.argv[3] ?? mkdtempSync(join(tmpdir(), 'tabmark-dav-'))
+const root = process.argv[3] ?? mkdtempSync(join(tmpdir(), 'H2Tab-dav-'))
 
 /** Basic Auth 用户名密码，随便定一个用于验证 */
 const USER = 'test'

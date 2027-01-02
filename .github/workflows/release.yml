@@ -78,7 +78,7 @@ jobs:
             echo
             echo "- 扩展 ID：\`$EXTENSION_ID\`"
             echo "- 手机：下载 \`H2Tab-$VERSION.crx\`，用浏览器打开后安装"
-            echo "- 电脑：解压 \`tabmark-$VERSION.zip\`，在扩展管理页选择「加载已解压的扩展程序」"
+            echo "- 电脑：解压 \`H2Tab-$VERSION.zip\`，在扩展管理页选择「加载已解压的扩展程序」"
             echo
             echo "### 更新内容"
             PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
@@ -89,6 +89,14 @@ jobs:
             fi
           } > "$NOTES"
 
-          gh release create "$TAG" \
-            "release/H2Tab-$VERSION.crx" "release/tabmark-$VERSION.zip" \
-            --title "$TAG" --notes-file "$NOTES"
+          CRX="release/H2Tab-$VERSION.crx"
+          ZIP="release/H2Tab-$VERSION.zip"
+          sha256sum "$CRX" "$ZIP"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release upload "$TAG" "$CRX" --clobber
+            gh release edit "$TAG" --notes-file "$NOTES"
+          else
+            gh release create "$TAG" "$CRX" "$ZIP" \
+              --verify-tag --title "$TAG" --notes-file "$NOTES"
+          fi

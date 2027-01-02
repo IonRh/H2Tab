@@ -266,7 +266,7 @@ export async function testConnection(
 ): Promise<{ ok: boolean; message: string }> {
   try {
     await ensureDir(config)
-    const info = await statFile(config, '.tabmark-probe')
+    const info = await statFile(config, '.H2Tab-probe')
     // 探测文件不存在是正常的，能走到这里说明认证和路径都通
     return {
       ok: true,

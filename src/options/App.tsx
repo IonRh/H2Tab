@@ -300,7 +300,7 @@ function SyncPanel({
           <input
             value={config.remotePath}
             onChange={(e) => update({ remotePath: e.target.value })}
-            placeholder="/tabmark"
+            placeholder="/H2Tab"
             className="input"
             spellCheck={false}
           />

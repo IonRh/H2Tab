@@ -29,7 +29,7 @@ export const DEFAULT_SYNC: SyncConfig = {
   serverUrl: '',
   username: '',
   password: '',
-  remotePath: '/tabmark',
+  remotePath: '/H2Tab',
   autoSyncMinutes: 30,
 }
 
@@ -116,7 +116,7 @@ async function setKey(key: string, value: unknown): Promise<void> {
     }
     // 扩展外兜底，并广播一个自定义事件让同页的 hook 感知变化
     localStorage.setItem(key, JSON.stringify(value))
-    window.dispatchEvent(new CustomEvent('tabmark:setting-changed', { detail: { key, value } }))
+    window.dispatchEvent(new CustomEvent('H2Tab:setting-changed', { detail: { key, value } }))
   } catch {
     memoryStore.set(key, value)
   }

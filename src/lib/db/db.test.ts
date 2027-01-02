@@ -14,7 +14,7 @@ globalThis.indexedDB = indexedDB
 globalThis.IDBKeyRange = IDBKeyRange
 
 // 必须在设置完全局对象之后再导入 db
-const { db, applyMergedData, appendBookmark } = await import('./db')
+const { db, H2TabDB, applyMergedData, appendBookmark } = await import('./db')
 
 function bm(id: string, title = `书签 ${id}`): Bookmark {
   return {
@@ -29,6 +29,28 @@ function bm(id: string, title = `书签 ${id}`): Bookmark {
     updatedAt: '2027-01-01T00:00:00.000Z',
   }
 }
+
+it('升级时从旧数据库迁移书签、壁纸、组件和迁移标记', async () => {
+  const legacy = new H2TabDB('tabmark')
+  try {
+    const wallpaper = { id: 'legacy-image', dataUrl: 'data:image/png;base64,AA==', createdAt: bm('old').createdAt }
+    const widget = { id: 'legacy-note', type: 'note' as const, data: { text: '旧便签' }, updatedAt: bm('old').updatedAt }
+    await legacy.bookmarks.put(bm('legacy-bookmark'))
+    await legacy.wallpapers.put(wallpaper)
+    await legacy.widgets.put(widget)
+    await legacy.migrations.put({ id: 'grid-widgets' })
+
+    expect(await db.bookmarks.get('legacy-bookmark')).toEqual(bm('legacy-bookmark'))
+    expect(await db.wallpapers.get(wallpaper.id)).toEqual(wallpaper)
+    expect(await db.widgets.get(widget.id)).toEqual(widget)
+    expect(await db.migrations.get('grid-widgets')).toBeDefined()
+    expect(await db.migrations.get('database-rename')).toBeDefined()
+    expect(await legacy.bookmarks.get('legacy-bookmark')).toBeDefined()
+  } finally {
+    legacy.close()
+    await Promise.all([db.wallpapers.clear(), db.widgets.clear(), db.migrations.clear()])
+  }
+})
 
 describe('applyMergedData', () => {
   beforeEach(async () => {

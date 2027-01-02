@@ -1,10 +1,10 @@
-// 注入脚本：往 tabmark 的 IndexedDB 里灌测试数据，并设置几组不同色调的组件。
+// 注入脚本：往 H2Tab 的 IndexedDB 里灌测试数据，并设置几组不同色调的组件。
 // 由 scripts/dev-shot.mjs 作为第 5 个参数传进来执行。
 const now = new Date().toISOString()
 
 const open = () =>
   new Promise((res, rej) => {
-    const req = indexedDB.open('tabmark')
+    const req = indexedDB.open('H2Tab')
     req.onsuccess = () => res(req.result)
     req.onerror = () => rej(req.error)
   })

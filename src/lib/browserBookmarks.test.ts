@@ -11,7 +11,7 @@ const bm = (id: string, url: string, title = id, dateAdded = 0, folder = ''): Br
 })
 
 describe('findNewBookmarks', () => {
-  it('滤掉 TabMark 里已有的 URL', () => {
+  it('滤掉 H2Tab 里已有的 URL', () => {
     const out = findNewBookmarks(
       [bm('1', 'https://a.com'), bm('2', 'https://b.com')],
       ['https://a.com']

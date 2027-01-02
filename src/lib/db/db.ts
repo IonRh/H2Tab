@@ -11,7 +11,7 @@ import { notifyLocalSyncChange } from '../sync/localChanges'
 import { nextPosition } from '../ordering'
 import type { Bookmark, Tag, TabGroup, TabGroupItem, Wallpaper, SyncWidget, WidgetState } from '../types'
 
-export class TabMarkDB extends Dexie {
+export class H2TabDB extends Dexie {
   bookmarks!: Table<Bookmark, string>
   tags!: Table<Tag, string>
   tabGroups!: Table<TabGroup, string>
@@ -22,8 +22,8 @@ export class TabMarkDB extends Dexie {
   widgets!: Table<SyncWidget, string>
   migrations!: Table<{ id: string }, string>
 
-  constructor() {
-    super('tabmark')
+  constructor(name = 'H2Tab') {
+    super(name)
     this.version(1).stores({
       // 索引字段：常用查询条件 + updatedAt（同步需要扫描增量）
       bookmarks: 'id, url, updatedAt, createdAt, deletedAt, isPinned, isArchived, *tags',
@@ -71,7 +71,33 @@ export class TabMarkDB extends Dexie {
   }
 }
 
-export const db = new TabMarkDB()
+export const db = new H2TabDB()
+
+const DATABASE_RENAME = 'database-rename'
+const LEGACY_DATABASE = 'tabmark'
+
+db.on('ready', async () => {
+  if (await db.migrations.get(DATABASE_RENAME)) return
+  if (!await Dexie.exists(LEGACY_DATABASE)) return
+
+  const legacy = new H2TabDB(LEGACY_DATABASE)
+  try {
+    const tables = legacy.tables
+    const contents = await legacy.transaction('r', tables, () =>
+      Promise.all(tables.map(async (table) => ({ name: table.name, rows: await table.toArray() })))
+    )
+    await db.transaction('rw', db.tables, async (tx) => {
+      if (await db.migrations.get(DATABASE_RENAME)) return
+      trackedTransactions.add(tx.idbtrans)
+      for (const { name, rows } of contents) {
+        await tx.table(name).bulkPut(rows)
+      }
+      await db.migrations.add({ id: DATABASE_RENAME })
+    })
+  } finally {
+    legacy.close()
+  }
+})
 
 // 同一原生事务只通知一次，事务回滚时不会触发同步。
 const trackedTransactions = new WeakSet<IDBTransaction>()

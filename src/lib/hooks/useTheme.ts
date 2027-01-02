@@ -44,12 +44,12 @@ export function useTheme(): AppearanceConfig | null {
         setAppearance(detail.value)
       }
     }
-    window.addEventListener('tabmark:setting-changed', onFallback)
+    window.addEventListener('H2Tab:setting-changed', onFallback)
 
     return () => {
       alive = false
       if (supported) chrome.storage.onChanged.removeListener(onChange)
-      window.removeEventListener('tabmark:setting-changed', onFallback)
+      window.removeEventListener('H2Tab:setting-changed', onFallback)
     }
   }, [])
 

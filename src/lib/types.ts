@@ -143,7 +143,7 @@ export interface SyncConfig {
   username: string
   /** 应用专用密码（坚果云要求，非登录密码） */
   password: string
-  /** 远端目录，如 /tabmark */
+  /** 远端目录，如 /H2Tab */
   /** 本机保存的备份加密口令，配置后在上传前加密。 */
   encryptionPassphrase?: string
   remotePath: string

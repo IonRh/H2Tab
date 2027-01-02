@@ -46,7 +46,7 @@ export const ENGINE_LIST = Object.values(ENGINES)
 /** 关键词必须放在路径、查询或片段中，不允许替换协议或主机。 */
 export function isSearchTemplate(template: string): boolean {
   try {
-    const marker = 'tabmark-query-marker'
+    const marker = 'H2Tab-query-marker'
     if (!template.includes('{q}') || template.includes(marker)) return false
     const url = new URL(template.replaceAll('{q}', marker))
     return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password &&

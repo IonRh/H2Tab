@@ -1,10 +1,13 @@
-const KEY = 'tabmark.searchHistory'
+const KEY = 'H2Tab.searchHistory'
+const LEGACY_KEY = 'tabmark.searchHistory'
 const LIMIT = 10
 
 // 仅保存在新标签页本地，跳转前同步写入，不参与 WebDAV 同步。
 export function readSearchHistory(): string[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    const current = localStorage.getItem(KEY)
+    const raw = current ?? localStorage.getItem(LEGACY_KEY)
+    const saved: unknown = JSON.parse(raw ?? '[]')
     if (!Array.isArray(saved)) return []
     return saved.filter((q): q is string => typeof q === 'string' && !!q.trim()).slice(0, LIMIT)
   } catch {
@@ -24,6 +27,7 @@ export function rememberSearch(value: string) {
 }
 
 export function clearSearchHistory() {
+  localStorage.removeItem(LEGACY_KEY)
   localStorage.removeItem(KEY)
 }
 

@@ -69,11 +69,11 @@ export function useLibrary(): Library {
 
     // 开发预览时从别处塞了数据，用这个事件触发刷新
     const onSeeded = () => reload()
-    window.addEventListener('tabmark:seeded', onSeeded)
+    window.addEventListener('H2Tab:seeded', onSeeded)
 
     return () => {
       if (supported) chrome.runtime.onMessage.removeListener(onMessage)
-      window.removeEventListener('tabmark:seeded', onSeeded)
+      window.removeEventListener('H2Tab:seeded', onSeeded)
     }
   }, [reload])
 

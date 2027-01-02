@@ -124,13 +124,13 @@ export function App() {
     }
     const storage = typeof chrome !== 'undefined' ? chrome.storage?.onChanged : undefined
     storage?.addListener(onChange)
-    window.addEventListener('tabmark:setting-changed', onFallback)
+    window.addEventListener('H2Tab:setting-changed', onFallback)
     reload()
     return () => {
       active = false
       widgets.unsubscribe()
       storage?.removeListener(onChange)
-      window.removeEventListener('tabmark:setting-changed', onFallback)
+      window.removeEventListener('H2Tab:setting-changed', onFallback)
     }
   }, [showToast])
 

@@ -74,7 +74,7 @@ pnpm dev         # 启动开发服务器，可在浏览器直接预览
 pnpm typecheck   # 类型检查
 pnpm test        # 运行测试
 pnpm build       # 构建到 dist/
-pnpm zip         # 构建 release/tabmark-x.y.z.zip（需先 build）
+pnpm zip         # 构建 release/H2Tab-x.y.z.zip（需先 build）
 ```
 
 窄屏布局在 640px 以下生效，把浏览器窗口缩窄即可预览手机版。
@@ -123,7 +123,7 @@ pnpm test
 1. 把 `manifest.json` 和 `package.json` 的 `version` 改成新版本号，提交并推送。
 2. 推送同名标签，例如 `git tag v0.1.5 && git push origin v0.1.5`。
 
-GitHub Actions 会自动测试、构建，并把签名的 `H2Tab-x.y.z.crx` 和 `tabmark-x.y.z.zip` 发布到 Release。
+GitHub Actions 会自动测试、构建，并把签名的 `H2Tab-x.y.z.crx` 和 `H2Tab-x.y.z.zip` 发布到 Release。
 
 签名私钥保存在仓库的 Actions 密钥 `CRX_PRIVATE_KEY` 中。私钥决定扩展 ID，更换后已安装的扩展无法直接覆盖升级。
 

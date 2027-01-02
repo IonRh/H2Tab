@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WeTab 新标签页 → TabMark 导入 JSON 转换器。
+"""WeTab 新标签页 → H2Tab 导入 JSON 转换器。
 
 用法：
     python -X utf8 scripts/wetab-import.py <wetab-full.json> <输出.json>
@@ -8,10 +8,10 @@
 外层可以带一个 { icon, login } 包装（见 .wetab-full.json）。
 
 转换规则：
-  - 「主页」分类里的 site 直接进网格顶层，folder-icon 转成 TabMark 文件夹
+  - 「主页」分类里的 site 直接进网格顶层，folder-icon 转成 H2Tab 文件夹
   - 站点和文件夹的交替顺序通过 grid.layout 的 order 还原
-    （TabMark 默认把所有书签排在文件夹前面，不给布局就丢顺序）
-  - 嵌套文件夹摊平成「父 / 子」命名：TabMark 的文件夹只有一层
+    （H2Tab 默认把所有书签排在文件夹前面，不给布局就丢顺序）
+  - 嵌套文件夹摊平成「父 / 子」命名：H2Tab 的文件夹只有一层
   - WeTab 小组件（widget）无法迁移，跳过并统计
   - dockIdList 里的站点标成 isPinned（进底部 Dock）
   - bgImage 下载后内嵌为 PNG data URL，避免换设备后图标失效
@@ -70,7 +70,7 @@ class IconFetcher:
             self.skipped += 1
             return None
         if not data.startswith(b'\x89PNG'):
-            # 只收 PNG：TabMark 的自定义图标识别的是 data:image/png
+            # 只收 PNG：H2Tab 的自定义图标识别的是 data:image/png
             self.skipped += 1
             return None
         return 'data:image/png;base64,' + base64.b64encode(data).decode()

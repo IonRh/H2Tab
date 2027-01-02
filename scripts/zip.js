@@ -18,7 +18,7 @@ const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).
 const outDir = resolve(root, 'release')
 mkdirSync(outDir, { recursive: true })
 
-const outFile = resolve(outDir, `tabmark-${version}.zip`)
+const outFile = resolve(outDir, `H2Tab-${version}.zip`)
 
 // Windows 用 PowerShell 压缩，其它平台用 zip 命令
 if (process.platform === 'win32') {
