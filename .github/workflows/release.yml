@@ -1,0 +1,94 @@
+# 推送版本标签（如 v0.1.4）时：测试 → 构建 → 打包 CRX 和 ZIP → 发布到 Release
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # 扩展 ID 由签名私钥决定。校验它，避免密钥配错后发出无法覆盖安装的 CRX
+      EXTENSION_ID: oclgfonegcjppaaidimapgklabcomldp
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 测试
+        run: |
+          node scripts/mock-webdav.mjs 8532 "$RUNNER_TEMP/dav" &
+          pnpm test
+
+      - name: 构建并打包 ZIP
+        run: |
+          pnpm build
+          pnpm zip
+
+      - name: 打包 CRX
+        id: crx
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+        run: |
+          VERSION=$(node -p "require('./manifest.json').version")
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::manifest.json 的版本号格式不正确：$VERSION"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "::error::标签 $GITHUB_REF_NAME 与 manifest.json 的版本 $VERSION 不一致"
+            exit 1
+          fi
+          if [ -z "$CRX_PRIVATE_KEY" ]; then
+            echo "::error::未配置仓库密钥 CRX_PRIVATE_KEY"
+            exit 1
+          fi
+
+          KEY="$RUNNER_TEMP/crx-key.pem"
+          printf '%s\n' "$CRX_PRIVATE_KEY" > "$KEY"
+          node scripts/pack-crx.mjs --key "$KEY" --out "release/H2Tab-$VERSION.crx" --expect-id "$EXTENSION_ID"
+          rm -f "$KEY"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.crx.outputs.version }}
+        run: |
+          TAG="v$VERSION"
+          NOTES="$RUNNER_TEMP/notes.md"
+          {
+            echo "## H2Tab $TAG"
+            echo
+            echo "- 扩展 ID：\`$EXTENSION_ID\`"
+            echo "- 手机：下载 \`H2Tab-$VERSION.crx\`，用浏览器打开后安装"
+            echo "- 电脑：解压 \`tabmark-$VERSION.zip\`，在扩展管理页选择「加载已解压的扩展程序」"
+            echo
+            echo "### 更新内容"
+            PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+            if [ -n "$PREV" ]; then
+              git log --pretty='- %s' "$PREV..HEAD"
+            else
+              git log --pretty='- %s' HEAD
+            fi
+          } > "$NOTES"
+
+          gh release create "$TAG" \
+            "release/H2Tab-$VERSION.crx" "release/tabmark-$VERSION.zip" \
+            --title "$TAG" --notes-file "$NOTES"

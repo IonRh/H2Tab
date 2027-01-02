@@ -118,16 +118,21 @@ pnpm test
 
 未启动时，这些用例会自动跳过。
 
-### 打包 CRX
+### 发布新版本
 
-构建后可用 Chrome 打包成 CRX，并妥善保管生成的私钥：
+1. 把 `manifest.json` 和 `package.json` 的 `version` 改成新版本号，提交并推送。
+2. 推送同名标签，例如 `git tag v0.1.5 && git push origin v0.1.5`。
+
+GitHub Actions 会自动测试、构建，并把签名的 `H2Tab-x.y.z.crx` 和 `tabmark-x.y.z.zip` 发布到 Release。
+
+签名私钥保存在仓库的 Actions 密钥 `CRX_PRIVATE_KEY` 中。私钥决定扩展 ID，更换后已安装的扩展无法直接覆盖升级。
+
+### 本机打包 CRX
 
 ```bash
 pnpm build
-chrome --pack-extension=dist --pack-extension-key=私钥路径
+node scripts/pack-crx.mjs --key 私钥路径 --out release/H2Tab-x.y.z.crx
 ```
-
-不指定私钥时 Chrome 会自动生成。沿用同一私钥打包，扩展 ID 才不会变化。
 
 ## 许可证
 
