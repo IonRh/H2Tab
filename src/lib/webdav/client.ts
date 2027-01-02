@@ -148,6 +148,14 @@ export async function getFile(
   config: WebDAVConfig,
   filename: string
 ): Promise<string | null> {
+  return (await readFile(config, filename))?.content ?? null
+}
+
+/** 同时读取文件和服务器提供的 ETag。 */
+export async function readFile(
+  config: WebDAVConfig,
+  filename: string
+): Promise<{ content: string; etag: string | null } | null> {
   const url = buildUrl(config, filename)
   let res: Response
   try {
@@ -170,7 +178,7 @@ export async function getFile(
       res.statusText
     )
   }
-  return res.text()
+  return { content: await res.text(), etag: res.headers.get('etag') }
 }
 
 /**
@@ -180,47 +188,35 @@ export async function getFile(
 export async function putFile(
   config: WebDAVConfig,
   filename: string,
-  content: string
+  content: string,
+  conditions: Record<string, string> = {}
 ): Promise<void> {
   const url = buildUrl(config, filename)
-  let res: Response
-  try {
-    res = await fetch(url, {
-      method: 'PUT',
-      headers: {
-        ...baseHeaders(config),
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: content,
-    })
-  } catch (e) {
-    throw translateError(e, '上传文件')
+  const upload = () => fetch(url, {
+    method: 'PUT',
+    headers: {
+      ...baseHeaders(config),
+      ...conditions,
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+    body: content,
+  }).catch((e: unknown) => { throw translateError(e, '上传文件') })
+  let res = await upload()
+  // 409 Conflict 通常是父目录不存在
+  if (res.status === 409) {
+    const slash = filename.lastIndexOf('/')
+    const remotePath = slash < 0 ? config.remotePath
+      : `${config.remotePath.replace(/\/+$/, '')}/${filename.slice(0, slash)}`
+    await ensureDir({ ...config, remotePath })
+    res = await upload()
   }
-
   if (res.status === 401) {
     throw new WebDAVError('认证失败：用户名或密码错误', 401)
   }
-  // 409 Conflict 通常是父目录不存在
-  if (res.status === 409) {
-    await ensureDir(config)
-    const retry = await fetch(url, {
-      method: 'PUT',
-      headers: {
-        ...baseHeaders(config),
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: content,
-    })
-    if (!retry.ok && retry.status !== 204 && retry.status !== 201) {
-      throw new WebDAVError(
-        `上传失败：${retry.status} ${retry.statusText}`,
-        retry.status,
-        retry.statusText
-      )
-    }
-    return
+  if (res.status === 412) {
+    throw new WebDAVError('远端文件已被更新，请重新同步', 412)
   }
-  if (!res.ok && res.status !== 204 && res.status !== 201) {
+  if (!res.ok) {
     throw new WebDAVError(
       `上传失败：${res.status} ${res.statusText}`,
       res.status,

@@ -132,6 +132,13 @@ export function CountdownWidget({
   const [title, setTitle] = useState((data?.title as string) ?? '')
   const [date, setDate] = useState((data?.date as string) ?? '')
   const [editing, setEditing] = useState(!data?.date)
+  const savedTitle = data?.title as string | undefined
+  const savedDate = data?.date as string | undefined
+  useEffect(() => {
+    setTitle(savedTitle ?? '')
+    setDate(savedDate ?? '')
+    setEditing(!savedDate)
+  }, [savedTitle, savedDate])
 
   const days = useMemo(() => {
     if (!date) return null
@@ -344,23 +351,10 @@ export function NoteWidget({
   data,
   onData,
 }: Style & { data?: Record<string, unknown>; onData: (d: Record<string, unknown>) => void }) {
-  const [text, setText] = useState((data?.text as string) ?? '')
-  const saved = useRef(text)
-
-  // 停止输入 500ms 后才落盘，避免每敲一个字写一次存储
-  useEffect(() => {
-    if (text === saved.current) return
-    const t = window.setTimeout(() => {
-      onData({ text })
-      saved.current = text
-    }, 500)
-    return () => window.clearTimeout(t)
-  }, [text, onData])
-
   return (
     <textarea
-      value={text}
-      onChange={(e) => setText(e.target.value)}
+      value={(data?.text as string) ?? ''}
+      onChange={(e) => onData({ text: e.target.value })}
       onPointerDown={(e) => e.stopPropagation()}
       placeholder="随手记点什么…"
       /*

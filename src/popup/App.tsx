@@ -75,11 +75,6 @@ export function App() {
 
       chrome.runtime.sendMessage({ type: 'DATA_CHANGED' }).catch(() => {})
 
-      // 顺手同步一次，让别处尽快看到
-      sendMessage({ type: 'SYNC_NOW' }).catch(() => {
-        // 同步未启用或失败都不影响本地保存
-      })
-
       setPhase('saved')
       setAlreadySaved(true)
       setTimeout(() => setPhase('idle'), 1600)

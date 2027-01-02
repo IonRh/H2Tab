@@ -208,7 +208,7 @@ export function SearchBox({
       }}
     >
       <div
-        className={`flex items-center gap-2 px-2 h-14 rounded-full transition-shadow focus-within:ring-2 focus-within:ring-ring ${
+        className={`flex items-center gap-2 px-2 h-14 rounded-full shadow-none focus-within:outline focus-within:outline-2 focus-within:outline-ring ${
           onWallpaper ? 'glass' : 'glass-light'
         }`}
       >

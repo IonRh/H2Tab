@@ -1,3 +1,4 @@
+import { liveQuery } from 'dexie'
 import { useEffect, useState } from 'react'
 import { resolveWallpaper } from '../lib/wallpaper'
 import type { WallpaperSource } from '../lib/types'
@@ -21,6 +22,20 @@ export function Wallpaper({ source, blur = 0, dim }: Props) {
   useEffect(() => {
     let alive = true
     setReady(false)
+
+    if (source.type === 'local') {
+      const subscription = liveQuery(() => resolveWallpaper(source)).subscribe({
+        next: (resolved) => {
+          setUrl(resolved)
+          setReady(true)
+        },
+        error: () => {
+          setUrl(null)
+          setReady(true)
+        },
+      })
+      return () => subscription.unsubscribe()
+    }
 
     resolveWallpaper(source)
       .then((resolved) => {

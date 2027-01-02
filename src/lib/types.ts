@@ -71,7 +71,7 @@ export interface TabGroupItem {
 
 /**
  * WebDAV 上的完整数据快照格式。
- * 这是跨设备同步的唯一真源，落在 WebDAV 上的单个 JSON 文件。
+ * 主 JSON 保存同步数据，可引用同目录下的壁纸资源。
  */
 export interface RemoteSnapshot {
   /** 格式版本，用于将来迁移 */
@@ -92,6 +92,10 @@ export interface RemoteSnapshot {
    * 不同项时不会互相覆盖。
    */
   prefs?: SyncPref[]
+  /** 兼容旧快照内嵌的 Base64 壁纸 */
+  wallpaper?: Wallpaper
+  /** 已单独上传的壁纸 ID，图片仍以 Base64 保存 */
+  wallpaperFileId?: string
   /** 小组件实例（含便签正文、待办清单等内容），逐条按 updatedAt 合并 */
   widgets?: SyncWidget[]
   /**
@@ -140,6 +144,8 @@ export interface SyncConfig {
   /** 应用专用密码（坚果云要求，非登录密码） */
   password: string
   /** 远端目录，如 /tabmark */
+  /** 本机保存的备份加密口令，配置后在上传前加密。 */
+  encryptionPassphrase?: string
   remotePath: string
   /** 自动同步间隔（分钟），0 表示关闭 */
   autoSyncMinutes: number

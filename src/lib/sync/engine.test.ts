@@ -8,9 +8,9 @@
  * 服务器没起来时整组跳过，不阻塞常规 `pnpm test`。
  */
 
-import { describe, it, expect } from 'vitest'
+import { beforeEach, afterAll, describe, it, expect, vi } from 'vitest'
 import { indexedDB, IDBKeyRange } from 'fake-indexeddb'
-import type { SyncConfig } from '../types'
+import type { RemoteSnapshot, SyncConfig } from '../types'
 
 // Dexie 在 Node 下需要 IndexedDB 实现；同步会读写本地库
 globalThis.indexedDB = indexedDB
@@ -18,6 +18,26 @@ globalThis.IDBKeyRange = IDBKeyRange
 
 // db.ts 在模块顶层就 new Dexie() 了，必须在设好全局对象之后再导入
 const { syncNow } = await import('./engine')
+const { db } = await import('../db/db')
+const { getAppearance, getGrid, saveAppearance } = await import('../settings')
+
+const storage = new Map<string, unknown>()
+vi.stubGlobal('chrome', {
+  storage: { local: {
+    get: async (key: string) => ({ [key]: structuredClone(storage.get(key)) }),
+    set: async (values: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(values)) storage.set(key, structuredClone(value))
+    },
+  } },
+})
+
+async function clearDevice() {
+  storage.clear()
+  await Promise.all([db.widgets.clear(), db.wallpapers.clear(), db.migrations.clear()])
+}
+
+beforeEach(clearDevice)
+afterAll(() => vi.unstubAllGlobals())
 
 const BASE = process.env.DAV_URL ?? 'http://127.0.0.1:8532'
 
@@ -31,7 +51,7 @@ let serverUp = false
 try {
   const res = await fetch(`${BASE}/probe.txt`, { method: 'PROPFIND' })
   // 401 说明服务器在（只是没带认证）
-  serverUp = res.status > 0
+  serverUp = res.status === 401 && res.headers.get('www-authenticate') === 'Basic realm="dav"'
 } catch {
   serverUp = false
 }
@@ -44,8 +64,8 @@ function cfg(dir: string): SyncConfig {
     username: 'test',
     password: 'test',
     remotePath: `/${dir}`,
-    autoSync: 'off',
-  } as unknown as SyncConfig
+    autoSyncMinutes: 0,
+  }
 }
 
 /** 直接读远端文件，验证真的写进去了 */
@@ -125,40 +145,156 @@ describe.skipIf(!serverUp)('syncNow — 双向与壁纸', () => {
     const second = await syncNow(cfg(dir), 'device-a')
     expect(second.success, `err=${second.error}`).toBe(true)
 
-    const { getAppearance } = await import('../settings')
     const appearance = await getAppearance()
     expect(appearance.theme).toBe('dark')
   })
 
-  it('本地壁纸图片推到远端独立文件，不塞进主快照', async () => {
-    const dir = `e2e-wall-${Date.now()}`
-    const auth = 'Basic ' + btoa('test:test')
+  it('恢复 Base64 壁纸、旧版便签内容和组件布局', async () => {
+    const dir = `e2e-wall-${crypto.randomUUID()}`
+    const id = 'wallpaper-test'
+    const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZL8AAAAASUVORK5CYII='
+    const note = { id: 'note-test', type: 'note', tone: 'dark', data: { text: '设备 A 的便签' } }
+    const layout = { 'widget:note-test': { w: 2, h: 2, order: 1 } }
 
-    const { db } = await import('../db/db')
-    const { saveAppearance, getAppearance } = await import('../settings')
-
-    const id = `wp-${Date.now()}`
-    // 一个极小的合法 data URL，够验证搬运链路
-    const dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA=='
+    storage.set('config.grid', { widgets: [note], layout })
     await db.wallpapers.put({ id, dataUrl, createdAt: new Date().toISOString() })
     await saveAppearance({ ...(await getAppearance()), wallpaper: { type: 'local', id } })
 
-    const r = await syncNow(cfg(dir), 'device-a')
-    expect(r.success, `err=${r.error}`).toBe(true)
+    const uploaded = await syncNow(cfg(dir), 'device-a')
+    expect(uploaded.success, uploaded.error).toBe(true)
+    const snapshot = (await readRemote(dir, 'bookmarks.json')) as RemoteSnapshot
+    expect(snapshot.wallpaper).toBeUndefined()
+    expect(snapshot.wallpaperFileId).toBe(id)
+    const { getFile } = await import('../webdav/client')
+    expect(await getFile(cfg(dir), `wallpapers/${id}.jpg`)).toBe(dataUrl)
+    expect(snapshot.widgets).toEqual([expect.objectContaining(note)])
+    expect(snapshot.layout).toEqual(layout)
 
-    // 主快照里只有引用，没有图片本体
-    const snap = (await readRemote(dir, 'bookmarks.json')) as {
-      prefs: Array<{ key: string; value: { type?: string; id?: string } }>
+    const fetches = vi.spyOn(globalThis, 'fetch')
+    try {
+      expect((await syncNow(cfg(dir), 'device-a')).success).toBe(true)
+      expect(fetches.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
+        [`${BASE}/${dir}/bookmarks.json`, 'GET'],
+      ])
+
+      fetches.mockClear()
+      await saveAppearance({ ...(await getAppearance()), theme: 'dark' })
+      expect((await syncNow(cfg(dir), 'device-a')).success).toBe(true)
+      expect(fetches.mock.calls.map(([url, init]) => [String(url), init?.method])).toEqual([
+        [`${BASE}/${dir}/bookmarks.json`, 'GET'],
+        [`${BASE}/${dir}/bookmarks.json`, 'PUT'],
+      ])
+      expect(String(fetches.mock.calls[1]?.[1]?.body)).not.toContain(dataUrl)
+    } finally {
+      fetches.mockRestore()
     }
-    const w = snap.prefs.find((p) => p.key === 'appearance.wallpaper')
-    expect(w?.value).toEqual({ type: 'local', id })
-    expect(JSON.stringify(snap)).not.toContain('base64')
 
-    // 图片本体在独立文件里
-    const imgRes = await fetch(`${BASE}/${dir}/wallpapers/${id}.jpg`, {
-      headers: { Authorization: auth },
-    })
-    expect(imgRes.status).toBe(200)
-    expect(await imgRes.text()).toBe(dataUrl)
+    await clearDevice()
+    const restored = await syncNow(cfg(dir), 'device-b')
+    expect(restored.success, restored.error).toBe(true)
+    expect((await getAppearance()).wallpaper).toEqual({ type: 'local', id })
+    expect((await db.wallpapers.get(id))?.dataUrl).toBe(dataUrl)
+    expect(await getGrid()).toMatchObject({ widgets: [note], layout })
+  })
+  it('同一壁纸 ID 已保存时仍能从旧版文件补回图片', async () => {
+    const dir = `e2e-legacy-wall-${crypto.randomUUID()}`
+    const id = 'legacy-wallpaper'
+    const dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA=='
+    const appearance = { ...(await getAppearance()), wallpaper: { type: 'local' as const, id } }
+    const { ensureDir, putFile } = await import('../webdav/client')
+    const config = cfg(dir)
+    await saveAppearance(appearance)
+    await ensureDir(config)
+    await putFile(config, `wallpapers/${id}.jpg`, dataUrl)
+
+    const result = await syncNow(config, 'device-b')
+    expect(result.success, result.error).toBe(true)
+    expect((await db.wallpapers.get(id))?.dataUrl).toBe(dataUrl)
+    const snapshot = (await readRemote(dir, 'bookmarks.json')) as RemoteSnapshot
+    expect(snapshot.wallpaperFileId).toBe(id)
+  })
+
+  it('从旧快照恢复内嵌壁纸并将图片迁移到独立文件', async () => {
+    const dir = `e2e-embedded-wall-${crypto.randomUUID()}`
+    const id = 'embedded-wallpaper'
+    const dataUrl = 'data:image/png;base64,aGVsbG8='
+    const config = cfg(dir)
+    const { getFile, putFile } = await import('../webdav/client')
+    const createdAt = new Date().toISOString()
+    await putFile(config, 'bookmarks.json', JSON.stringify({
+      schemaVersion: 2,
+      prefs: [{ key: 'appearance.wallpaper', value: { type: 'local', id }, updatedAt: createdAt }],
+      wallpaper: { id, dataUrl, createdAt },
+    }))
+
+    const result = await syncNow(config, 'device-b')
+    expect(result.success, result.error).toBe(true)
+    expect((await db.wallpapers.get(id))?.dataUrl).toBe(dataUrl)
+    expect(await getFile(config, `wallpapers/${id}.jpg`)).toBe(dataUrl)
+    const snapshot = (await readRemote(dir, 'bookmarks.json')) as RemoteSnapshot
+    expect(snapshot.wallpaper).toBeUndefined()
+    expect(snapshot.wallpaperFileId).toBe(id)
+  })
+
+})
+
+describe.skipIf(!serverUp)('syncNow — 客户端备份加密', () => {
+  it('只上传密文、同口令设备可恢复，口令缺失或错误时保留远端原文件', async () => {
+    const config = { ...cfg(`e2e-encrypted-${crypto.randomUUID()}`), encryptionPassphrase: '测试备份口令供自动化使用' }
+    const { getFile } = await import('../webdav/client')
+    const { openBackupEncryption } = await import('./encryption')
+    const id = 'encrypted-wallpaper'
+    const dataUrl = 'data:image/png;base64,aGVsbG8='
+    const note = { id: 'private-note', type: 'note', data: { text: '不在云端显示的便签' } }
+    storage.set('config.grid', { widgets: [note], layout: {} })
+    await db.wallpapers.put({ id, dataUrl, createdAt: new Date().toISOString() })
+    await saveAppearance({ ...(await getAppearance()), wallpaper: { type: 'local', id } })
+
+    const date = new Date().toISOString().slice(0, 10)
+    const result = await syncNow(config, 'device-a', { writeHistory: true })
+    expect(result.success, result.error).toBe(true)
+    const snapshot = await getFile(config, 'bookmarks.json')
+    const history = await getFile(config, `history/${date}.json`)
+    expect(snapshot).toMatch(/^H2TAB-ENCRYPTED-1:/)
+    expect(history).toMatch(/^H2TAB-ENCRYPTED-1:/)
+    expect(history).not.toBe(snapshot)
+    expect(snapshot).not.toContain(note.data.text)
+    const encryption = await openBackupEncryption(config.encryptionPassphrase, snapshot!)
+    const wallPath = `wallpapers/${id}.${encryption.assetNamespace}.enc`
+    const wallpaper = await getFile(config, wallPath)
+    expect(wallpaper).toMatch(/^H2TAB-ENCRYPTED-1:/)
+    expect(wallpaper).not.toContain(dataUrl)
+    expect(await getFile(config, `wallpapers/${id}.jpg`)).toBeNull()
+    expect(await encryption.unseal(history!, 'snapshot')).toContain(note.data.text)
+
+    await clearDevice()
+    const missing = await syncNow({ ...config, encryptionPassphrase: '' }, 'device-b')
+    expect(missing.success).toBe(false)
+    expect(missing.error).toContain('请填写')
+    const wrong = await syncNow({ ...config, encryptionPassphrase: '错误口令' }, 'device-b')
+    expect(wrong.success).toBe(false)
+    expect(wrong.error).toContain('无法解密')
+    expect(await getFile(config, 'bookmarks.json')).toBe(snapshot)
+    expect(await db.widgets.count()).toBe(0)
+
+    const restored = await syncNow(config, 'device-b')
+    expect(restored.success, restored.error).toBe(true)
+    expect((await db.wallpapers.get(id))?.dataUrl).toBe(dataUrl)
+    expect(await getGrid()).toMatchObject({ widgets: [note] })
+    expect(await getFile(config, 'bookmarks.json')).toBe(snapshot)
+  })
+
+  it('启用加密时保留原目录的明文快照', async () => {
+    const config = cfg(`e2e-plain-${crypto.randomUUID()}`)
+    const { getFile } = await import('../webdav/client')
+    const first = await syncNow(config, 'device-a')
+    expect(first.success, first.error).toBe(true)
+    const snapshot = await getFile(config, 'bookmarks.json')
+    expect(snapshot).toMatch(/^\{/)
+
+    const encrypted = await syncNow({ ...config, encryptionPassphrase: '单独的测试口令' }, 'device-a')
+    expect(encrypted.success).toBe(false)
+    expect(encrypted.error).toContain('新的远端目录')
+    expect(await getFile(config, 'bookmarks.json')).toBe(snapshot)
   })
 })

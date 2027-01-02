@@ -5,7 +5,7 @@
  * 这类 bug 是静默丢数据，单靠人工点不出来。
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { indexedDB, IDBKeyRange } from 'fake-indexeddb'
 import type { Bookmark } from '../types'
 
@@ -166,4 +166,31 @@ describe('appendBookmark', () => {
     const added = await appendBookmark(bm('c'))
     expect(added.position).toBe(2000)
   })
+})
+
+it('本机事务提交后只通知一次，回滚和同步回写不通知', async () => {
+  const { setLocalSyncHandler } = await import('../sync/localChanges')
+  const notify = vi.fn(async () => {})
+  setLocalSyncHandler(notify)
+  try {
+    await db.transaction('rw', db.bookmarks, async () => {
+      await db.bookmarks.put(bm('notify-a'))
+      await db.bookmarks.put(bm('notify-b'))
+      expect(notify).not.toHaveBeenCalled()
+    })
+    expect(notify).toHaveBeenCalledTimes(1)
+
+    await expect(db.transaction('rw', db.bookmarks, async () => {
+      await db.bookmarks.delete('notify-a')
+      throw new Error('回滚')
+    })).rejects.toThrow('回滚')
+    expect(notify).toHaveBeenCalledTimes(1)
+
+    await applyMergedData(() => ({
+      bookmarks: [bm('from-remote')], tags: [], tabGroups: [], tabGroupItems: [], widgets: [],
+    }))
+    expect(notify).toHaveBeenCalledTimes(1)
+  } finally {
+    setLocalSyncHandler(undefined)
+  }
 })

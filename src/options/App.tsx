@@ -261,7 +261,7 @@ function SyncPanel({
         <Hint>
           同步范围：书签、标签、文件夹、小组件（含便签正文与待办清单）、
           外观设置、图标与组件布局、本地壁纸。
-          WebDAV 账号密码和 AI 密钥只留在本机，不会上传。
+          启用同步后，保存改动会自动同步。WebDAV 账号密码和 AI 密钥只留在本机，不会上传。
         </Hint>
         <Field label="服务器地址">
           <input
@@ -306,6 +306,18 @@ function SyncPanel({
           />
         </Field>
 
+        <Field label="同步加密口令（可选）">
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={config.encryptionPassphrase ?? ''}
+            onChange={(e) => update({ encryptionPassphrase: e.target.value })}
+            placeholder="使用独立的长口令"
+            className="input"
+          />
+          <Hint>填写后，快照、壁纸和历史备份会在本机加密再上传。首次启用请填写新的远端目录，各设备使用相同目录和口令。口令仅保存在本机，丢失后无法恢复云端备份。</Hint>
+        </Field>
+
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <input
@@ -317,7 +329,7 @@ function SyncPanel({
           </label>
           <span className="mx-2" style={{ color: 'var(--border)' }}>|</span>
           <label className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
-            自动同步
+            定时同步
           </label>
           <select
             value={config.autoSyncMinutes}
@@ -932,7 +944,7 @@ function AppearancePanel({
       </Section>
 
       <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-        壁纸来源、模糊和暗化强度在「壁纸」标签里设置，壁纸按设备保存，不参与 WebDAV 同步。
+        壁纸来源、模糊和暗化强度在「壁纸」标签里设置，启用 WebDAV 同步后，壁纸也可在其他设备上恢复。
       </p>
 
       {saved && (

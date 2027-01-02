@@ -1,4 +1,5 @@
-import { Inbox, FolderOpen, Settings, Plus, RefreshCw, Loader2, LayoutGrid } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { Inbox, FolderOpen, Settings, Plus, RefreshCw, Loader2, LayoutGrid, Menu, X } from 'lucide-react'
 import { useFavicon } from '../lib/hooks/useFavicon'
 
 interface Props {
@@ -15,12 +16,6 @@ interface Props {
   onWallpaper: boolean
 }
 
-/**
- * 左侧竖排导航。
- *
- * 窄条形态只放图标，hover 时浮出文字气泡——这样不挤占主内容区，
- * 网格能铺得更开。
- */
 export function Sidebar({
   tags,
   activeTag,
@@ -32,56 +27,122 @@ export function Sidebar({
   syncing,
   onWallpaper,
 }: Props) {
-  // 无壁纸时用主题色系，避免白底上看不见
-  const divider = onWallpaper ? 'rgba(255,255,255,0.22)' : 'var(--border)'
+  const menu = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 640px)')
+    const closeOnDesktop = () => {
+      if (desktop.matches) menu.current?.close()
+    }
+    desktop.addEventListener('change', closeOnDesktop)
+    return () => desktop.removeEventListener('change', closeOnDesktop)
+  }, [])
+
+  const run = (action: () => void) => {
+    menu.current?.close()
+    action()
+  }
+
+  const renderItems = (mobile: boolean) => {
+    const glass = onWallpaper && !mobile
+    const divider = glass ? 'rgba(255,255,255,0.22)' : 'var(--border)'
+
+    return (
+      <>
+        <RailButton
+          onWallpaper={glass}
+          label="全部书签"
+          active={!activeTag}
+          onClick={() => run(() => onSelectTag(undefined))}
+        >
+          <Inbox className="w-[18px] h-[18px]" />
+        </RailButton>
+
+        {(mobile ? tags : tags.slice(0, 8)).map(([tag, count]) => (
+          <RailButton
+            key={tag}
+            onWallpaper={glass}
+            label={tag}
+            count={count}
+            active={activeTag === tag}
+            onClick={() => run(() => onSelectTag(activeTag === tag ? undefined : tag))}
+          >
+            <TagDot name={tag} active={activeTag === tag} onWallpaper={glass} />
+          </RailButton>
+        ))}
+
+        <div className="h-px my-1 mx-1.5" style={{ background: divider }} />
+
+        <RailButton onWallpaper={glass} label="添加书签" onClick={() => run(onAdd)}>
+          <Plus className="w-[18px] h-[18px]" />
+        </RailButton>
+        <RailButton onWallpaper={glass} label="添加组件" onClick={() => run(onAddWidget)}>
+          <LayoutGrid className="w-[18px] h-[18px]" />
+        </RailButton>
+        <RailButton onWallpaper={glass} label={syncing ? '同步中…' : '立即同步'} onClick={() => run(onSync)}>
+          {syncing ? (
+            <Loader2 className="w-[18px] h-[18px] animate-spin" />
+          ) : (
+            <RefreshCw className="w-[18px] h-[18px]" />
+          )}
+        </RailButton>
+        <RailButton onWallpaper={glass} label="设置" onClick={() => run(onSettings)}>
+          <Settings className="w-[18px] h-[18px]" />
+        </RailButton>
+      </>
+    )
+  }
 
   return (
-    <nav
-      className={`fixed left-3 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-1 p-1.5 rounded-2xl ${
-        onWallpaper ? 'glass' : 'glass-light'
-      }`}
-    >
-      <RailButton
-        onWallpaper={onWallpaper}
-        label="全部书签"
-        active={!activeTag}
-        onClick={() => onSelectTag(undefined)}
+    <>
+      <nav
+        aria-label="书签导航"
+        className={`fixed left-3 top-1/2 -translate-y-1/2 z-20 hidden sm:flex flex-col gap-1 p-1.5 rounded-2xl ${
+          onWallpaper ? 'glass' : 'glass-light'
+        }`}
       >
-        <Inbox className="w-[18px] h-[18px]" />
-      </RailButton>
-
-      {tags.slice(0, 8).map(([tag, count]) => (
-        <RailButton
-          key={tag}
-          onWallpaper={onWallpaper}
-          label={tag}
-          count={count}
-          active={activeTag === tag}
-          onClick={() => onSelectTag(activeTag === tag ? undefined : tag)}
-        >
-          <TagDot name={tag} active={activeTag === tag} onWallpaper={onWallpaper} />
-        </RailButton>
-      ))}
-
-      <div className="h-px my-1 mx-1.5" style={{ background: divider }} />
-
-      <RailButton onWallpaper={onWallpaper} label="添加书签" onClick={onAdd}>
-        <Plus className="w-[18px] h-[18px]" />
-      </RailButton>
-      <RailButton onWallpaper={onWallpaper} label="添加组件" onClick={onAddWidget}>
-        <LayoutGrid className="w-[18px] h-[18px]" />
-      </RailButton>
-      <RailButton onWallpaper={onWallpaper} label={syncing ? '同步中…' : '立即同步'} onClick={onSync}>
-        {syncing ? (
-          <Loader2 className="w-[18px] h-[18px] animate-spin" />
-        ) : (
-          <RefreshCw className="w-[18px] h-[18px]" />
-        )}
-      </RailButton>
-      <RailButton onWallpaper={onWallpaper} label="设置" onClick={onSettings}>
-        <Settings className="w-[18px] h-[18px]" />
-      </RailButton>
-    </nav>
+        {renderItems(false)}
+      </nav>
+      <button
+        type="button"
+        aria-label="打开导航"
+        aria-haspopup="dialog"
+        aria-controls="mobile-navigation"
+        onClick={() => menu.current?.showModal()}
+        className={`absolute left-4 top-3 z-20 grid size-11 place-items-center rounded-xl sm:hidden ${
+          onWallpaper ? 'glass text-white' : 'glass-light text-foreground'
+        }`}
+      >
+        <Menu className="size-5" aria-hidden="true" />
+      </button>
+      <dialog
+        ref={menu}
+        id="mobile-navigation"
+        aria-labelledby="mobile-navigation-title"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close()
+        }}
+        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-none w-72 max-w-[calc(100%-2rem)]
+                   overflow-hidden border-r border-border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/50"
+      >
+        <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+          <header className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
+            <h2 id="mobile-navigation-title" className="pl-1 text-sm font-semibold">导航</h2>
+            <button
+              type="button"
+              aria-label="关闭导航"
+              onClick={() => menu.current?.close()}
+              className="grid size-11 place-items-center rounded-xl text-muted-foreground hover:bg-muted"
+            >
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </header>
+          <nav aria-label="书签导航" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-3">
+            {renderItems(true)}
+          </nav>
+        </div>
+      </dialog>
+    </>
   )
 }
 
@@ -184,13 +245,13 @@ function RailButton({
   return (
     <button
       onClick={onClick}
-      className="group relative w-9 h-9 rounded-xl flex items-center justify-center transition-all"
+      className="group relative flex min-h-11 w-full shrink-0 items-center gap-3 rounded-xl px-3 text-left transition-colors hover:bg-muted sm:h-9 sm:min-h-0 sm:w-9 sm:justify-center sm:px-0"
       style={{
         background: active
           ? onWallpaper
             ? 'rgba(255,255,255,0.95)'
             : 'var(--primary)'
-          : 'transparent',
+          : undefined,
         color: active
           ? onWallpaper
             ? '#1a1a1a'
@@ -202,10 +263,12 @@ function RailButton({
       aria-label={count !== undefined ? `${label}，共 ${count} 个` : label}
     >
       {children}
+      <span className="min-w-0 flex-1 truncate text-sm sm:hidden">{label}</span>
+      {count !== undefined && <span className="text-xs tabular-nums sm:hidden">{count}</span>}
       {/* 悬停气泡：侧栏只有单字，靠这个说清是什么 */}
       <span
-        className="pointer-events-none absolute left-full ml-2 px-2 py-1 rounded-md text-xs whitespace-nowrap
-                   opacity-0 group-hover:opacity-100 transition-opacity z-30 flex items-center gap-1.5"
+        className="pointer-events-none absolute left-full hidden sm:flex ml-2 px-2 py-1 rounded-md text-xs whitespace-nowrap
+                   opacity-0 group-hover:opacity-100 transition-opacity z-30 items-center gap-1.5"
         style={{
           background: 'rgba(0,0,0,0.8)',
           color: '#fff',

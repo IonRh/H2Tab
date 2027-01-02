@@ -2,7 +2,7 @@
  * Service Worker
  *
  * 职责：
- *   1. 同步调度（手动触发 + 定时 alarm）
+ *   1. 同步调度（修改后、手动、定时）
  *   2. 代理 WebDAV 请求——这一层必须在这里，页面里发会被 CORS 拦
  *   3. 代理 AI 请求，同上
  *   4. 右键菜单保存当前页
@@ -13,6 +13,7 @@
 
 import { syncNow } from '../lib/sync/engine'
 import { enqueueSync } from '../lib/sync/queue'
+import { LOCAL_SYNC_CHANGE, setLocalSyncHandler } from '../lib/sync/localChanges'
 import { getSyncConfig, getAIConfig, getDeviceInfo, saveDeviceInfo } from '../lib/settings'
 import { testConnection } from '../lib/webdav/client'
 import type { WebDAVConfig } from '../lib/webdav/client'
@@ -21,12 +22,15 @@ import { db, appendBookmark } from '../lib/db/db'
 import type { Bookmark, SyncConfig } from '../lib/types'
 
 const ALARM_SYNC = 'tabmark-sync'
+const ALARM_LOCAL_CHANGE = 'tabmark-sync-local-change'
+const LOCAL_SYNC_DELAY_MS = 2000
 const MENU_SAVE = 'tabmark-save-page'
 
 // ---------------------------------------------------------------- 消息协议
 
 type Message =
   | { type: 'SYNC_NOW' }
+  | { type: typeof LOCAL_SYNC_CHANGE }
   | { type: 'TEST_WEBDAV'; config: WebDAVConfig }
   | { type: 'AI_TAGS'; page: PageContext }
   | { type: 'SAVE_BOOKMARK'; bookmark: Bookmark }
@@ -53,6 +57,9 @@ async function handleMessage(msg: Message): Promise<unknown> {
   switch (msg.type) {
     case 'SYNC_NOW':
       return runSync(true)
+
+    case LOCAL_SYNC_CHANGE:
+      return scheduleLocalSync()
 
     case 'TEST_WEBDAV':
       return testConnection(msg.config)
@@ -116,6 +123,35 @@ async function doRunSync(writeHistory = false) {
   return result
 }
 
+let localSyncTimer: ReturnType<typeof setTimeout> | undefined
+let localSyncQueued = false
+
+async function scheduleLocalSync() {
+  if (localSyncTimer !== undefined || localSyncQueued) return
+  const config = await getSyncConfig()
+  if (!config.enabled || !config.serverUrl || !config.username || !config.password) return
+  if (localSyncTimer !== undefined || localSyncQueued) return
+
+  localSyncTimer = setTimeout(() => {
+    void chrome.alarms.clear(ALARM_LOCAL_CHANGE).then(startLocalSync, startLocalSync)
+  }, LOCAL_SYNC_DELAY_MS)
+  // 后台被挂起时由 alarm 唤醒，继续处理这批本机改动。
+  await chrome.alarms.create(ALARM_LOCAL_CHANGE, { delayInMinutes: 0.5 })
+}
+
+function startLocalSync() {
+  clearTimeout(localSyncTimer)
+  localSyncTimer = undefined
+  if (localSyncQueued) return
+  localSyncQueued = true
+  void enqueueSync(() => {
+    localSyncQueued = false
+    return doRunSync()
+  }).catch((e) => console.error('[H2Tab] 修改后同步失败', e))
+}
+
+setLocalSyncHandler(scheduleLocalSync)
+
 async function scheduleAutoSync(minutes: number) {
   await chrome.alarms.clear(ALARM_SYNC)
   if (minutes > 0) {
@@ -124,7 +160,9 @@ async function scheduleAutoSync(minutes: number) {
 }
 
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM_SYNC) {
+  if (alarm.name === ALARM_LOCAL_CHANGE) {
+    startLocalSync()
+  } else if (alarm.name === ALARM_SYNC) {
     runSync(false).catch((e) => console.error('[H2Tab] 自动同步失败', e))
   }
 })
@@ -203,11 +241,4 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     message: title.slice(0, 80),
   })
 
-  // 保存后顺手同步一次，让其他设备尽快看到
-  const config = await getSyncConfig()
-  if (config.enabled) {
-    runSync(false).catch(() => {
-      // 同步失败不影响本地保存
-    })
-  }
 })

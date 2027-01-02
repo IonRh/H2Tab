@@ -1,3 +1,5 @@
+import { loadWidgets, migrateWidgets } from './db/db'
+import { notifyLocalSyncChange } from './sync/localChanges'
 /**
  * 设置读写（chrome.storage.local）
  *
@@ -126,6 +128,8 @@ export const getAppearance = () => getOne(KEYS.appearance, DEFAULT_APPEARANCE)
 
 export const saveSyncConfig = (cfg: SyncConfig) => setKey(KEYS.sync, cfg)
 export const saveAIConfig = (cfg: AIConfig) => setKey(KEYS.ai, cfg)
+export const applySyncedAppearance = (cfg: AppearanceConfig) => setKey(KEYS.appearance, cfg)
+
 /**
  * 保存外观设置。
  *
@@ -153,15 +157,10 @@ export const saveAppearance = async (cfg: AppearanceConfig): Promise<void> => {
     // 动态导入：settings 被 background 引用，静态导入 prefs 会连带拖入同步栈
     const { touchAppearance } = await import('./sync/prefs')
     await touchAppearance(changed)
+    notifyLocalSyncChange()
   }
 }
 
-/**
- * 网格的持久化结构。
- *
- * 不参与 WebDAV 同步：屏幕尺寸因人而异，把本机的网格布局同步过去
- * 只会让另一台机器上出现一堆错位的格子。书签内容同步就够了。
- */
 export interface GridConfig {
   /** 小组件实例 */
   widgets: WidgetState[]
@@ -186,8 +185,27 @@ export const DEFAULT_GRID: GridConfig = {
   hideWidgets: false,
 }
 
-export const getGrid = () => getOne(KEYS.grid, DEFAULT_GRID)
-export const saveGrid = (cfg: GridConfig) => setKey(KEYS.grid, cfg)
+export async function migrateGridWidgets(hasRemoteWidgets = false): Promise<void> {
+  const stored = await getOne(KEYS.grid, {} as Partial<GridConfig>)
+  await migrateWidgets(
+    stored.widgets ?? (hasRemoteWidgets ? [] : DEFAULT_GRID.widgets),
+    stored.widgets === undefined
+  )
+}
+
+export async function getGrid(): Promise<GridConfig> {
+  await migrateGridWidgets()
+  const config = await getOne(KEYS.grid, DEFAULT_GRID)
+  return { ...config, widgets: await loadWidgets() }
+}
+
+export const applySyncedGrid = (cfg: GridConfig) => setKey(KEYS.grid, { ...cfg, widgets: [] })
+
+export async function saveGrid(cfg: GridConfig): Promise<void> {
+  const previous = await getOne(KEYS.grid, DEFAULT_GRID)
+  await applySyncedGrid(cfg)
+  if (JSON.stringify(previous.layout) !== JSON.stringify(cfg.layout)) notifyLocalSyncChange()
+}
 
 /**
  * 取本机设备 ID，没有就生成一个。

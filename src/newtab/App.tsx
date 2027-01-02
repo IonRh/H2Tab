@@ -1,3 +1,4 @@
+import { liveQuery } from 'dexie'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Loader2,
@@ -42,7 +43,7 @@ import {
   type GridTile,
 } from '../lib/grid/layout'
 import { getGrid, saveGrid, type GridConfig } from '../lib/settings'
-import { loadWidgets, putWidget, removeWidgetRow } from '../lib/db/db'
+import { loadWidgets, saveWidgetChanges } from '../lib/db/db'
 import { patchAppearance } from '../lib/appearance'
 import { TONE_LABELS } from '../lib/widgetTone'
 import type { SettingsTab } from '../options/App'
@@ -98,48 +99,40 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToast(undefined), 2600)
   }, [])
 
+  const gridWrites = useRef<Promise<void>>(Promise.resolve())
+  const latestGrid = useRef<GridConfig | null>(null)
+
   useEffect(() => {
-    /*
-      布局从 config.grid 读，组件实例从 IndexedDB 读。
-
-      拆开是因为两者同步策略不同：布局是本机偏好（屏幕尺寸不同，
-      硬搬会错位），组件实例是用户内容（便签正文、待办清单），
-      必须跟着 WebDAV 走，所以提到了库里参与逐条合并。
-    */
-    Promise.all([getGrid(), loadWidgets()]).then(([cfg, widgets]) => {
-      // 库里有记录的以库为准；库里还没有的（升级前的老数据）用配置里的兜底
-      const byId = new Map(widgets.map((w) => [w.id, w]))
-      const merged = cfg.widgets.map((w) => byId.get(w.id) ?? w)
-      // 库里有、配置布局里没有的（另一台设备新加的组件）也要显示出来
-      for (const w of widgets) {
-        if (!merged.some((x) => x.id === w.id)) merged.push(w)
-      }
-      setGrid({ ...cfg, widgets: merged })
-    })
-
-    // 设置页也能改网格（比如一键隐藏小组件），跟着刷新
-    const supported = typeof chrome !== 'undefined' && chrome.storage?.onChanged
-    if (supported) {
-      const onChange = (changes: Record<string, chrome.storage.StorageChange>) => {
-        const next = changes['config.grid']?.newValue as GridConfig | undefined
-        if (next) setGrid((current) => {
-          // 本页写入后的回声不需要再刷新一次网格。
-          return current && JSON.stringify(current) === JSON.stringify(next) ? current : next
-        })
-      }
-      chrome.storage.onChanged.addListener(onChange)
-      return () => chrome.storage.onChanged.removeListener(onChange)
+    let active = true
+    let revision = 0
+    const refresh = async () => {
+      const current = ++revision
+      const pending = gridWrites.current
+      await pending.catch(() => undefined)
+      const next = await getGrid()
+      if (!active || current !== revision || pending !== gridWrites.current) return
+      latestGrid.current = next
+      setGrid(next)
     }
-
-    const onFallback = (e: Event) => {
-      const d = (e as CustomEvent).detail as { key: string; value: GridConfig }
-      if (d?.key === 'config.grid' && d.value) setGrid(d.value)
+    const reload = () => { void refresh().catch(() => showToast('读取组件失败')) }
+    const widgets = liveQuery(loadWidgets).subscribe({ next: reload, error: reload })
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && changes['config.grid']) reload()
     }
+    const onFallback = (event: Event) => {
+      if ((event as CustomEvent).detail?.key === 'config.grid') reload()
+    }
+    const storage = typeof chrome !== 'undefined' ? chrome.storage?.onChanged : undefined
+    storage?.addListener(onChange)
     window.addEventListener('tabmark:setting-changed', onFallback)
-    return () => window.removeEventListener('tabmark:setting-changed', onFallback)
-  }, [])
-
-  // ------------------------------------------------------------ 网格配置
+    reload()
+    return () => {
+      active = false
+      widgets.unsubscribe()
+      storage?.removeListener(onChange)
+      window.removeEventListener('tabmark:setting-changed', onFallback)
+    }
+  }, [showToast])
 
   // 标签页的书签快照可能不同，只在内存补齐布局，避免旧页面覆盖新顺序。
   const grid = useMemo(() => {
@@ -148,43 +141,21 @@ export function App() {
     return { ...storedGrid, layout: pruneLayout(storedGrid.layout, all) }
   }, [storedGrid, lib.loading, lib.bookmarks, lib.groups])
 
-  /*
-    config.grid 里存的那份 widgets 只留 id/type 占位，
-    真正的内容在 IndexedDB。
-
-    不整个清空是因为布局裁剪（pruneLayout）要靠这份列表知道
-    「哪些组件还活着」——传空数组的话，所有组件的位置记录都会被
-    当成孤儿删掉，用户排好的格子下次打开就散了。
-  */
-  const layoutOnlyWidgets = useCallback(
-    (ws: WidgetState[]) => ws.map((w) => ({ id: w.id, type: w.type })),
-    []
-  )
-
-  /**
-   * 写网格。
-   *
-   * 组件实例走 IndexedDB（要参与同步），布局走 config.grid（本机偏好）。
-   * 这里把两边拆开写，调用方仍然只需要拼一个完整的 GridConfig。
-   */
   const patchGrid = useCallback((next: GridConfig) => {
+    const previous = latestGrid.current
+    if (!previous) return
+    latestGrid.current = next
     setGrid(next)
-    const prev = storedGrid
-    // 只保存布局、列数、隐藏开关，组件内容不进 config.grid
-    void saveGrid({ ...next, widgets: layoutOnlyWidgets(next.widgets) })
-
-    // 组件新增/修改 → 落库；从列表里消失的 → 打墓碑
-    const nextIds = new Set(next.widgets.map((w) => w.id))
-    for (const w of next.widgets) {
-      const before = prev?.widgets.find((x) => x.id === w.id)
-      // 内容和元信息都没变就不用写，避免无意义地刷新 updatedAt
-      if (before && JSON.stringify(before) === JSON.stringify(w)) continue
-      void putWidget(w)
-    }
-    for (const w of prev?.widgets ?? []) {
-      if (!nextIds.has(w.id)) void removeWidgetRow(w.id)
-    }
-  }, [storedGrid, layoutOnlyWidgets])
+    const task = gridWrites.current.catch(() => undefined).then(async () => {
+      await saveWidgetChanges(previous.widgets, next.widgets)
+      if (JSON.stringify(previous.layout) !== JSON.stringify(next.layout) ||
+          previous.columns !== next.columns || previous.hideWidgets !== next.hideWidgets) {
+        await saveGrid(next)
+      }
+    })
+    gridWrites.current = task
+    void task.catch(() => showToast('保存组件或布局失败'))
+  }, [showToast])
 
   // ------------------------------------------------------------ 数据筛选
 
@@ -378,6 +349,7 @@ export function App() {
   const handleSync = async () => {
     setSyncing(true)
     try {
+      await gridWrites.current
       const result = await sendMessage<{
         success?: boolean
         pulled?: number
@@ -484,7 +456,7 @@ export function App() {
         onWallpaper={hasWallpaper}
       />
 
-      <div className={`mx-auto pl-16 pr-4 pt-10 pb-24 sm:px-20 sm:pt-14 ${viewMode === 'grid' && appearance?.gridColumns ? '' : 'max-w-6xl'}`}>
+      <div className={`mx-auto px-4 pt-[4.5rem] pb-24 sm:px-20 sm:pt-14 ${viewMode === 'grid' && appearance?.gridColumns ? '' : 'max-w-6xl'}`}>
         {/* 顶部：问候 + 时钟 + 农历 + 每日一言 */}
         {appearance && <Greeting config={appearance} onWallpaper={hasWallpaper} />}
 

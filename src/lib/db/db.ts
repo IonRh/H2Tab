@@ -6,7 +6,8 @@
  *   Dexie 支持索引与分页查询，新标签页每次都全量读，性能差异很大。
  */
 
-import Dexie, { type Table } from 'dexie'
+import Dexie, { type Table, type Transaction } from 'dexie'
+import { notifyLocalSyncChange } from '../sync/localChanges'
 import { nextPosition } from '../ordering'
 import type { Bookmark, Tag, TabGroup, TabGroupItem, Wallpaper, SyncWidget, WidgetState } from '../types'
 
@@ -19,6 +20,7 @@ export class TabMarkDB extends Dexie {
   wallpapers!: Table<Wallpaper, string>
   /** 小组件实例。参与同步：便签正文、待办这些都是用户内容 */
   widgets!: Table<SyncWidget, string>
+  migrations!: Table<{ id: string }, string>
 
   constructor() {
     super('tabmark')
@@ -64,54 +66,29 @@ export class TabMarkDB extends Dexie {
         'id, url, updatedAt, createdAt, deletedAt, isPinned, isArchived, position, groupId, *tags',
     })
 
-    /*
-      v5：小组件实例独立成表。
-
-      原来 widgets 存在 chrome.storage 的 config.grid 里。那样存有两个问题：
-        1. 便签正文、待办清单、习惯打卡这些「用户内容」跟着布局一起躺在
-           本机设置里，换台设备就没了——用户会当成数据丢失
-        2. 整个数组共用一个存储键，没法逐条按 updatedAt 合并，
-           两台设备各改一个组件时会互相覆盖
-
-      提到 IndexedDB 后跟书签走同一套同步：逐条比较 updatedAt。
-      布局（位置和尺寸）仍然留在 config.grid，因为那是本机偏好。
-    */
-    this.version(5)
-      .stores({
-        widgets: 'id, type, updatedAt',
-      })
-      .upgrade(async (tx) => {
-        // 从 config.grid 把已有组件搬进来，避免升级后所有组件消失
-        try {
-          const res = await chrome.storage.local.get('config.grid')
-          const grid = res['config.grid'] as
-            | { widgets?: Array<Record<string, unknown>> }
-            | undefined
-          const list = grid?.widgets
-          if (!Array.isArray(list)) return
-          const now = new Date().toISOString()
-          await Promise.all(
-            list
-              .filter((w) => w && typeof w.id === 'string')
-              .map((w) =>
-                tx.table('widgets').put({
-                  id: w.id as string,
-                  type: w.type,
-                  tone: w.tone,
-                  collapsed: w.collapsed,
-                  data: w.data,
-                  updatedAt: (w.updatedAt as string) ?? now,
-                })
-              )
-          )
-        } catch {
-          // 读不到就留空，用户重新添加即可，不要卡住升级
-        }
-      })
+    this.version(5).stores({ widgets: 'id, type, updatedAt' })
+    this.version(6).stores({ migrations: 'id' })
   }
 }
 
 export const db = new TabMarkDB()
+
+// 同一原生事务只通知一次，事务回滚时不会触发同步。
+const trackedTransactions = new WeakSet<IDBTransaction>()
+function notifyAfterCommit(tx: Transaction) {
+  const transaction = tx.idbtrans
+  if (trackedTransactions.has(transaction)) return
+  trackedTransactions.add(transaction)
+  transaction.addEventListener('complete', notifyLocalSyncChange, { once: true })
+}
+
+for (const table of [db.bookmarks, db.tags, db.tabGroups, db.tabGroupItems, db.widgets] as Table[]) {
+  table.hook('creating', (_id, _item, tx) => notifyAfterCommit(tx))
+  table.hook('updating', (changes, _id, _item, tx) => {
+    if (Object.keys(changes).length) notifyAfterCommit(tx)
+  })
+  table.hook('deleting', (_id, _item, tx) => notifyAfterCommit(tx))
+}
 
 /** 取出全部未删除数据，供 UI 与同步使用 */
 export async function loadLocalData(includeDeleted = false) {
@@ -163,7 +140,9 @@ export async function applyMergedData<T extends Awaited<ReturnType<typeof loadLo
     db.tabGroups,
     db.tabGroupItems,
     db.widgets,
-    async () => {
+    async (tx) => {
+    // 远端合并写回属于本次同步。
+    trackedTransactions.add(tx.idbtrans)
     const data = merge(await loadLocalData(true))
     // 1. 先写入合并结果（bulkPut 是覆盖式写入，同 ID 以新值为准）
     await Promise.all([
@@ -219,40 +198,52 @@ export async function getStats() {
   return { total, pinned, archived }
 }
 
-/* ---------------------------------------------------------------- 小组件 */
+/** 旧版组件从配置补回。已有记录和删除标记以数据库为准。 */
+export async function migrateWidgets(legacy: WidgetState[], useDefaultClock: boolean): Promise<void> {
+  const id = 'grid-widgets'
+  if (await db.migrations.get(id)) return
+  await db.transaction('rw', db.widgets, db.migrations, async (tx) => {
+    trackedTransactions.add(tx.idbtrans)
+    if (await db.migrations.get(id)) return
+    const rows = await db.widgets.toArray()
+    const existing = new Set(rows.map((widget) => widget.id))
+    if (!useDefaultClock || rows.length === 0) {
+      for (const widget of legacy) {
+        if (!widget?.id || !widget.type || existing.has(widget.id)) continue
+        await db.widgets.put({ ...widget, updatedAt: new Date(0).toISOString() })
+        existing.add(widget.id)
+      }
+    }
+    await db.migrations.add({ id })
+  })
+}
 
-/**
- * 读取未删除的小组件实例，转成 UI 用的 WidgetState。
- *
- * 布局（位置、尺寸）不在库里，仍在 config.grid —— 那是本机偏好，
- * 换设备后屏幕尺寸不同，硬搬过去只会让格子错位。
- */
 export async function loadWidgets(): Promise<WidgetState[]> {
   const rows = await db.widgets.toArray()
-  return rows
-    .filter((w) => !w.deletedAt)
-    .map(({ updatedAt: _u, deletedAt: _d, ...rest }) => rest as WidgetState)
+  return rows.filter((widget) => !widget.deletedAt)
+    .map(({ updatedAt: _updatedAt, deletedAt: _deletedAt, ...widget }) => widget)
 }
 
-/** 新增或更新一个小组件（刷新 updatedAt，供同步比较） */
-export async function putWidget(w: WidgetState): Promise<void> {
-  const existing = await db.widgets.get(w.id)
-  const row: SyncWidget = {
-    ...existing,
-    ...w,
-    updatedAt: new Date().toISOString(),
-  }
-  await db.widgets.put(row)
-}
+/** 单次操作只写它修改的组件。 */
+export async function saveWidgetChanges(before: WidgetState[], after: WidgetState[]): Promise<void> {
+  const previous = new Map(before.map((widget) => [widget.id, widget]))
+  const next = new Set(after.map((widget) => widget.id))
+  const edits = after.filter((widget) => JSON.stringify(previous.get(widget.id)) !== JSON.stringify(widget))
+  const removals = before.filter((widget) => !next.has(widget.id))
+  if (edits.length === 0 && removals.length === 0) return
 
-/**
- * 软删除小组件。
- *
- * 用墓碑而不是物理删除：物理删除后同步时远端仍留着这条，
- * 下次同步会把组件「复活」回来。
- */
-export async function removeWidgetRow(id: string): Promise<void> {
-  const existing = await db.widgets.get(id)
-  if (!existing) return
-  await db.widgets.put({ ...existing, deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
+  await db.transaction('rw', db.widgets, async () => {
+    for (const widget of edits) {
+      const current = await db.widgets.get(widget.id)
+      if (current?.deletedAt) continue
+      const updatedAt = new Date(Math.max(Date.now(), (Date.parse(current?.updatedAt ?? '') || 0) + 1)).toISOString()
+      await db.widgets.put({ ...widget, updatedAt })
+    }
+    for (const widget of removals) {
+      const current = await db.widgets.get(widget.id)
+      if (!current || current.deletedAt) continue
+      const updatedAt = new Date(Math.max(Date.now(), Date.parse(current.updatedAt) + 1)).toISOString()
+      await db.widgets.put({ ...current, updatedAt, deletedAt: updatedAt })
+    }
+  })
 }
